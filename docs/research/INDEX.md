@@ -58,6 +58,8 @@ Before writing anything, read [conventions.md](conventions.md): the status tags,
 
 | note | covers | read it when |
 |---|---|---|
+| [features/io-mixer.md](features/io-mixer.md) | the I/O mixer: the Output Mixer as built (run-time levels, the knob on every jack), the Input block's readers, the Input and Split Mixers' design, the M4 side's plan (a Mixer block or page, MIDI through stock controllers, more settings room) | working on routing, levels or the phones |
+| [issue-plans.md](issue-plans.md) | a design and implementation plan for each open GitHub issue (2026-11-29) | picking up an issue |
 | [features/gr-meter.md](features/gr-meter.md) | the GR meter end to end: knobs, DSP wrapper, frame words, M4 drawing | working on the GR meter, or another DSP-measured display |
 | [features/gr-meter-log.md](features/gr-meter-log.md) | every GR meter image and its result, in order | checking whether an idea was already tried |
 | [features/dsp-meter.md](features/dsp-meter.md) | per-block DSP cost in the Edit view and the model browser | working on the DSP meter |

@@ -4,7 +4,7 @@ Input, Split and Output mixer blocks, so that the HX Stomp takes all four jack i
 
 ## What limits the design [verified offline unless tagged]
 
-- **No new blocks or app parameters.** Blob 1 (the app graph) cannot change at all ([sharc/usb-routing.md](../sharc/usb-routing.md), "Blob 1 cannot change"), and HX Edit drops models it doesn't know ([HX_EDIT_DROPS_NAM.md](../HX_EDIT_DROPS_NAM.md)). So the mixers can't be new blocks in a preset. Their levels have to come from Global Settings (as Path A Out does), or from a stock block's parameters taken over (as Input SC does on the Noise Gate).
+- **No new app parameters, but new block models are possible.** Blob 1 (the app graph) cannot change at all ([sharc/usb-routing.md](../sharc/usb-routing.md), "Blob 1 cannot change"), so the I/O blocks and their parameters stay as they are. New *effect* models can be added, though, as NAM, the Metronome and the open MIDI block (#223) and Phones block (#224) PRs do (`tools/fx_block.py`); HX Edit drops models it doesn't know ([HX_EDIT_DROPS_NAM.md](../HX_EDIT_DROPS_NAM.md)). So the levels can come from Global Settings (as Path A Out does), from a stock block's parameters taken over (as Input SC does on the Noise Gate), or from a Mixer block model of our own ("Option B" below).
 - **Global Settings IDs are scarce, and stored bits more so.** Virtual IDs run 0xcc..0xf9 (46); after this branch's `0xe6` (Output Mixer), 19 are left. The range can likely grow ("More room for settings" below). The request's levels number 8 (input) + 4 per path (split) + 24 (output) = 40. The Output Mixer alone needs 24 levels × 7 bits = 168 bits of storage.
 - **The transport to the DSP is one float.** The M4 reaches the DSP only through app parameters, and the one we can use is USB Input Trim (`usbInGain0_1`), which Path A Out already shares. The Output Mixer adds one more bit to that code (+16 × 1000), and level codes from 1,000,000 up (below).
 - **DSP room.** The mixer costs 399 words of Block 3. Every DSP feature with the mixer takes 2,088 of the 2,528 words beside 2 NAM slots, leaving 440. Before every feature's control functions moved to DDR2 (`tools/block3.py`, "Control code in DDR2") the same selection needed 2,589 and did not fit.
@@ -67,19 +67,22 @@ What the user asked for (2026-11-29): levels set on the unit, not at build time;
 
 ### More room for settings (the user's ask: research ways to expand the list) [verified offline unless tagged]
 
-1. **More virtual IDs** (branch `io-mixer-ids`, not merged into `io-mixer`).
+1. **More virtual IDs** (branch `io-mixer-ids`, 7268ca3, not merged into `io-mixer`).
    - GET_VALUE, the limits getter and the long label know no ID above `0xcb` up to `0x17d` (−3).
    - The menu's page tables hold halfword IDs, with `0x17e` for an empty slot, and the engine's table entries are 2-byte IDs.
    - **But the stock class function `0x28e20250` treats `0xfa..0x17d` as a range of its own:** it gives them class 0 (`subs r0,#0xfa; cmp r0,#0x83`), and only `0xcc..0xf9` get −3 [verified offline, emulated]. That's the likely reason the engine stopped at `0xf9`: Line 6 reserves 132 IDs there, unused on the HX Stomp as far as known.
+   - **A scan of the stock M4 code** for `cmp`/`sub` with `#0xfa`, `#0xfb` and `#0x17d` [verified offline, capstone]:
+     - The class function is the only ID use.
+     - The other hits are values (±250 at `0x28dcd9ce`, colour math at `0x28dcde54..8c`, a 250 bound at `0x28dffa20`, a 250-byte loop at `0x28dc987c`) or literal pools decoded as code (`0x28e232fc`, `0x28e2339e`).
+   - **The class function's 13 callers** include the controller code (`0x28dde63e`, `0x28dde756`; below). These would see class 0 for our IDs, as they already do for `0xcc..0xf9` in our builds, since the engine owns the class function.
    - The engine answers its own IDs' class itself, so `io-mixer-ids` widens `VIRTUAL_IDS` to `0xcc..0x17d` (178 IDs). `virtual_settings.s` compares against `VIRT_END` (`0x17e`, a Thumb-2 immediate), and the settings and Label Color tests pass, plus a test pinning the stock class facts.
-   - **Before merging:**
-     - Search the stock image for other users of `0xfa..0x17d`: an ID compare or a table indexed by ID − 0xfa, e.g. HX Edit's Globals sync or another product's settings sharing the code.
-     - **On the unit:** a setting on `0x150`, turned, saved, power-cycled, and HX Edit connected.
-2. **More containers.**
+   - **Before merging:** the 13 class callers read one by one, and, **on the unit**, a setting on `0x150`, turned, saved, power-cycled, and HX Edit connected.
+2. **More containers: the retired IDs.**
    - The main store's other empty-label IDs all have stock reads or writes (`setting_ids.py free`: 21, 28, 85..93, 100), so they're not free.
-   - The 11 IDs HXtra used and then retired (29, 63, 74, 78, 101, 102, 104, 120, 126, 128, 132; `setting_ids.IDS`) are int records that the Globals file saves and no stock code reads. But the boot-time bulk loop re-applies IDs 1..0x88 through the stock setter, unlike 105..116, so their stock limits may clamp a bit field.
-   - **To do:** emulate the bulk loop and the setter on a 32-bit field in ID 63, then check it on the unit. 74 is already known to keep a value set through a power-cycle and a stock boot.
-   - If they hold, they add 11 × 32 = 352 bits: enough for the mixer, and the Input Mixer's 8 levels plus 4 gates' Threshold and Decay.
+   - The 11 IDs HXtra used and then retired (29, 63, 74, 78, 101, 102, 104, 120, 126, 128, 132; `setting_ids.IDS`) are int records that the Globals file saves. The boot-time bulk loop `0x28de9e5c` re-applies IDs 1..0x88 (skipping 45, 32..56 and 105..116): for each, `GET_VALUE(id, sp)`, then the stock setter `0x28e1f8f4(ctx, id, sp, 8)`.
+   - **The setter doesn't clamp** [verified offline: disassembly of `0x28e1f8f4..0x28e1f93e`]. It reads the old value (`0x28e1ef64(id, sp)`; on failure it returns without writing), then hands the caller's value pointer unchanged to the store write `0x28e1f0d8` at `0x28e1f936`. The store write copies type and value as given (emulated: `test_stock_store_write_refuses_the_containers_and_the_variax_block` stores 7 into 74 and 120 as is). So the bulk loop writes each retired ID's 32-bit value back as it was. ID 74 kept a value through a power-cycle and a stock boot [verified on unit].
+   - [hypothesis] After the write, the setter sends the change on (`0x28d96844`, a per-type `tbh`). For the retired IDs with no stock read or write (63, 74, 78, 101, 120, 132) nothing should act on it. 102, 104, 126 and 128 have stock 0..1 limits entries, and 29 has stock limits too. Prefer the first six: 6 × 32 = 192 bits, enough for the 168 bits of the mixer's levels.
+   - **To do:** the engine's `CONTAINERS` grows to take these (a container table instead of a range), with the "first store writes the defaults" rule as for 105..116. **On the unit:** values written, power-cycled, a stock boot, back to HXtra.
 3. **Containers' bits 24..31.**
    - The "bits 0..23" convention leaves 96 bits unused.
    - [hypothesis] The Globals file saves the record as an int, so all 32 bits survive. Check that `virtual_problems` and the msgpack writer (`0x28de90f0`, values by type) keep a value ≥ 2^24 exact. Ints should be fine; floats wouldn't be.
@@ -100,16 +103,61 @@ What the user asked for (2026-11-29): levels set on the unit, not at build time;
 ### MIDI
 
 - Stock MIDI receive (`0x28d9b89c`) keeps CC 0..3, 32 and 49..81 for global functions and sends every other CC to the controller lookup `0x28dde408` ([m4/footswitches.md](../m4/footswitches.md)).
-- **Plan:** a chain on the receive before `0x28dde408`. When the CC is in the Mixer's range, it sets that level's virtual setting (`hxtra_setting_set`, so the page, the store and the DSP follow) and stops there.
-- **The range is a setting:** Mixer CC = Off / a first CC. The 24 levels take that CC and the 23 after it, e.g. CC 82..105, past the globals and the long press's 20..24.
-- **Value mapping:** CC value v → step round(v × 73 / 127): v 0 is −∞, and v 127 is +12 dB.
-- **The channel:** the stock MIDI Base Channel setting.
-- **The phones' mode and Mixer On** take two more CCs after the 24.
+- **Lead: stock controllers can drive a setting** [verified offline: disassembly of `0x28dde408`'s cases].
+  - A controller node (`0x28125d30 + 0xac + 0x48i`) of kind 1 (byte +0x28 = 1; kind 2 is a bypass) holds a halfword **setting ID** at +0x30.
+  - When its CC arrives, the code (`0x28dde44a..0x28dde4d4`) reads that setting's limits (`0x28e20280(id, rec)` at `0x28dde4fe`) and scales the CC as min + (max − min) × CC/127 (`vfma`). For an int setting it converts the result to an int and adds the minimum (`0x28dde4a0`), into a `{type, value}` record.
+  - Then, for kind 1 (`0x28dde4b6`): `0x28e0f9d8(rec, out)`, `SETTINGS_CTX` (`0x28e007ec`), and the **stock setter** `0x28e1f8f4(ctx, id, out, 0xb)` at `0x28dde4cc`, one of `setting_ids.SETTERS`.
+  - The class function is read on the way too (`0x28dde63e`, `0x28dde756`).
+  - So the firmware already has a "controller → global setting" path. [hypothesis] It's the Helix family's assignable globals, never offered on the Stomp's menus.
+  - **The hook it needs is one call:**
+    - The stock setter refuses virtual IDs, which is why features store through `hxtra_setting_set`.
+    - Replace the BL at `0x28dde4cc` (`p.own_call`, as Label Color does) with a shim: a virtual ID goes to `virt_set` with the record's int, any other to `0x28e1f8f4` as before.
+    - Then every HXtra setting, the mixer's 24 levels included, is MIDI-controllable through stock controller nodes. The engine's store, save and repaint follow, and `um_changed` sends the level to the DSP as on a knob turn.
+  - **To do:**
+    - Learn how a kind-1 node is made (who writes +0x28 = 1, and +0x30) and whether the nodes live in the preset (per preset!) or globally.
+    - Make one for a virtual ID at boot, or from the Mixer page, with a CC.
+    - Emulate a CC through `0x28dde408` onto it in `m4emu`.
+    - Check that the field at +0x10 is 8 (MIDI CC) and +0x14 the CC, as for bypass nodes ([m4/footswitches.md](../m4/footswitches.md)).
+- **Fallback: our own hook.** A chain on the receive before `0x28dde408`: a CC in the Mixer's range sets that level's virtual setting (`hxtra_setting_set`) and stops there.
+  - The range is a setting: Mixer CC = Off / a first CC. The 24 levels take that CC and the 23 after it, e.g. CC 82..105, past the globals and the long press's 20..24.
+  - CC value v → step round(v × 73 / 127): 0 is −∞, 127 is +12 dB.
+  - The channel is the stock MIDI Base Channel. The phones' mode and Mixer On take two more CCs.
 
 ### The Volume knob (D)
 
 - Already covered by the stock Volume Knob Controls: Main+HP puts the knob on every jack with the mixer, and Phones keeps it on the phones (above). No new value needed. Check on the unit.
 - If a third choice is wanted, "Main+Snd+HP" vs "Main+HP" without the Send, it would be a mixer setting, not a stock value. A stock value is an app parameter (`masterVolSelect`) whose select node has only two inputs.
+
+### Option B: a Mixer block (per preset, MIDI for free) [hypothesis: not built; for the user's decision]
+
+The user first pictured the mixer as options on the presets' IN and OUT blocks. Those can't change, but a new block model can carry the mixer instead:
+
+- **What it is:** a Send/Return-category model ("Mixer"), built with `tools/fx_block.py` as #223 and #224 build theirs. Its DSP process passes audio through unchanged. Its parameters are the mixer's levels, and its control function (in DDR2, as `X_CTRL`) writes `X_ROWS`, as the level codes do now. The block is a control surface; the mixing stays at the writers, where both buses are.
+- **What it gives, all from stock machinery:**
+  - levels saved per preset;
+  - snapshots changing levels (snapshot-controlled parameters);
+  - **every level MIDI-controllable** through Controller Assign (MIDI CC), or on an EXP pedal or footswitch;
+  - the block's own Edit view as the Mixer page: no settings IDs and no container bits at all, and no custom page code.
+- **What it costs:**
+  - one of the 8 free preset IDs, about 46 KB of Entry 0, about 15 KB of Entry 4 and 3,250 Blob 0 words ([resource-limits.md](../resource-limits.md));
+  - **Entry 3** [verified offline, 2026-11-29: `fx_block.add_block` from PR #223's branch on the stock image, float knobs]:
+    - A first model costs +49,716 bytes with 1 knob, +49,924 with 5, +50,288 with 12 and +50,912 with 24. That's **52 bytes a knob**; most of the rest is add-model's copy of the string section and model table to the tail, which `fx_block` moves back home, so it's paid once per image.
+    - So 24 knobs add about 1.2 KB over a 1-knob model, inside the 1..11 KB left past the default build ([resource-limits.md](../resource-limits.md)) unless other new models take it first.
+    - Stock models have up to 43 knobs (`HD2_SynthSubtractiveStereo`; `HD2_Synth3NoteGeneratorStereo` has 24), so 24 is an ordinary count.
+  - **How the block reaches the mixer:** the block's kernel (its own primitive, as #223's) copies its 24 levels from its own DM (`DM(pid, I0)`) into `X_ROWS` each block. A block not seen for some blocks (a preset without it) returns the rows to stock routing. With two Mixer blocks in a preset, the last to run wins. No control function or code word is needed.
+  - DSP time: a pass-through costs about nothing.
+  - HX Edit drops the block from a preset it saves, as it drops NAM. The unit keeps it.
+- **A preset without the block:** the mixer keeps stock routing (the default rows), or the global levels, if both are built. Decide.
+- **Recommendation:**
+  - Option B fits the asks (per preset, MIDI, on the blocks) better than the Global Settings page, and avoids the settings-room problem.
+  - The global page (Option 1 above) needs the ID range widened, or the retired IDs as containers, before its 24 levels fit.
+  - **Proposal:** build Option B first (the Entry 3 measurement above says it fits), and keep the global page as a fallback.
+
+### Coordination with the Phones block PR (#224)
+
+- #224 also wraps the phones' writer `0x2aab` and the Level gain's control function (`CTRL_80`), and carries its mode in the same USB Input Trim word: trim + 1000 × K, K = U + 5 × H.
+- The Output Mixer's +16 × 1000 bit and its level codes (≥ 1,000,000) sit above #224's K range (K ≤ 14), so the codes can coexist. The wrappers must chain as #224 already chains `phones.asm` into `main_send.asm`'s `ENTRY_2AAB`: one wrapper per primitive, and one `X_CTRL`/`CTRL_80` split.
+- Whichever merges second rebases onto the other. #224's phones bus is also a natural fifth source for the mixer (the Phones block's bus to any jack).
 
 ### Implementation order
 

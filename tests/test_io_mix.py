@@ -468,3 +468,13 @@ def test_with_input_sidechain_the_main_reader_chains_to_its_wrapper():
     _, sc = sasm.assemble(ps.dsp_asm(dm, pm, block3.ctrl_place('HX_GATE_SC', env)), 'gate_sc.asm')
     assert pu.input_chain(env) == (sc['ENTRY_2A94'], pu.RETURN_PROC)
     assert pu.input_chain({pu.MIX_FLAG: '1'}) == (pu.JACK_PROC, pu.RETURN_PROC)
+
+
+def test_sizes_and_places_with_input_sidechain_built_too(monkeypatch):
+    # block3.place sizes every DSP feature, this file too: input_chain's place of Input Sidechain must not size it again
+    for k, v in {pu.MIX_FLAG: '1', 'HX_GATE_SC': '1', 'HX_USB_MONITOR': '1', 'HX_NAM_SLOTS': '2'}.items():
+        monkeypatch.setenv(k, v)
+    dm, pm = pu.dsp_place()
+    assert pu.dsp_size()[1] > 0 and pu.mode_word() >= dm
+    _, syms = sasm.assemble(pu.dsp_asm(dm, pm), 'usb_monitor.asm')
+    assert 'ENTRY_2A94' in syms

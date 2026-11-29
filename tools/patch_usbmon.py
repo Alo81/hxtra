@@ -140,9 +140,11 @@ def _mix_text(rows, chain=(JACK_PROC, RETURN_PROC)):
     return text.replace('XI_CHAIN_2A94', f'{chain[0]:#x}').replace('XI_CHAIN_2A97', f'{chain[1]:#x}')
 
 
-def dsp_asm(dm, pm, env=os.environ, ctrl=None):
+def dsp_asm(dm, pm, env=os.environ, ctrl=None, chain=None):
     """usb_monitor.asm with its data at dm and its code at pm, main_send.asm's right after each (USB_MODE stays the first word),
-    and with HX_IO_MIX io_mix.asm's after main_send.asm's; the control functions in DDR2 from ctrl (default: dsp_ctrl_place())."""
+    and with HX_IO_MIX io_mix.asm's after main_send.asm's; the control functions in DDR2 from ctrl (default: dsp_ctrl_place());
+    the Input Mixer's wrappers calling chain (default: input_chain(env), which places Input Sidechain: a size takes the stock
+    readers, the same instructions, as block3.place sizes this file too)."""
     rows = mix_rows(env)
     ctrl = block3.ctrl_place(FLAG, env) if ctrl is None else ctrl
     um = _hooks(open(ASM).read(), rows is not None)
@@ -157,14 +159,15 @@ def dsp_asm(dm, pm, env=os.environ, ctrl=None):
         return um + '\n' + ms
     secs, _ = pa.sasm.assemble(um + '\n' + ms + STAND_INS.replace('.equ SEND_VOL, 0\n', ''), 'main_send.asm')
     dm_end, pm_end = (max(s.addr + len(s.words) for s in secs if s.kind == k and not block3.in_ddr2(s)) for k in ('dm', 'pm'))
-    xm = _mix_text(rows, input_chain(env))
+    xm = _mix_text(rows, input_chain(env) if chain is None else chain)
     for k, v in (('XM_DM_BASE', dm_end), ('XM_PM_BASE', pm_end + (pm_end & 1)), ('XM_CTRL_BASE', ctrl + n_ctrl + (n_ctrl & 1))):
         xm = xm.replace(k, f'{v:#x}')
     return um + '\n' + ms + '\n' + xm
 
 
 def _assembled():
-    secs, syms = pa.sasm.assemble(dsp_asm(nam_multi.B3, nam_multi.NW3, ctrl=block3.CTRL_PM_LO), 'usb_monitor.asm')
+    secs, syms = pa.sasm.assemble(dsp_asm(nam_multi.B3, nam_multi.NW3, ctrl=block3.CTRL_PM_LO, chain=(JACK_PROC, RETURN_PROC)),
+                                  'usb_monitor.asm')
     return secs
 
 

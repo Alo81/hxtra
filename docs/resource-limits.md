@@ -14,7 +14,7 @@ The HX Stomp has two processors. The **M4** (LPC4350, the CPU) runs the screen, 
 
 | Resource | Left now | Spent by | Status |
 | --- | --- | --- | --- |
-| SHARC internal RAM (Block 3 room, `tools/block3.py`) | **512 words** beside 3 NAM slots; 2,528 (2), 7,290 (1), 14,239 (no NAM) | DSP code, DSP state: Metronome 213, FX Loop gate 291, GR meter 780, USB & Send Routing 507 (5 words short of filling the 3-slot room by itself), Input Sidechain 324 | verified offline |
+| SHARC internal RAM (Block 3 room, `tools/block3.py`) | **512 words** beside 3 NAM slots; 2,528 (2), 7,290 (1), 14,239 (no NAM) | DSP code, DSP state: Metronome 213, FX Loop gate 174, GR meter 585, USB & Send Routing 468 (867 with the Output Mixer), Input Sidechain 249; every feature's control functions are in DDR2 instead | verified offline |
 | Preset model IDs (1..832) | **8** | each new model | verified offline |
 | Entry 2 partition (DSP boot stream, 512 KiB) | **11.7 KiB** (NAM build); 7.7 KiB with `HX_GR=1 HX_CLICK=1`; 4.0 KiB with all five DSP features (and 2 NAM slots; 4.3 KiB before the Volume knob on the Send, #226) | DSP code (6 bytes an instruction) and initial data (4 bytes a word; data that is all zeros takes 12 bytes, a zero-fill block) | verified offline |
 | Entry 3 (model database) | **between 1 KB and 11 KB** past the default build's `0xf0d00` bytes: `0xf10f0` is known to work, and by `0xf3888` the unit drops every amp and preamp (the partition itself has 53 KB) | models (~1.8 KB), knobs (~1 KB per model) | verified on unit |
@@ -73,7 +73,7 @@ The HX Stomp has two processors. The **M4** (LPC4350, the CPU) runs the screen, 
 | Problem | Way out | Gain | Status |
 | --- | --- | --- | --- |
 | Internal DSP RAM | NAM at 2 slots | +2,152 words | verified offline |
-| Internal DSP RAM | Put control-rate DSP code (control functions, the frame-tail writer) in DDR2. Stock already runs 88 of 282 primitives from DDR2 as VISA | most of our code | hypothesis |
+| Internal DSP RAM | Control functions in DDR2 (`tools/block3.py` ctrl_place): done for every DSP feature, 426 words. Next: other control-rate code (the frame-tail writer) | 426 words so far | verified offline (DDR2 ISA execution verified on unit) |
 | Internal DSP RAM | Code of the 24 unused stock primitives (`UNUSED_SHARC_PRIMS`) | ~390 instructions in ~20 pieces | estimate |
 | Preset IDs | Relocate the 833-entry arrays and patch every bounds check | unlimited | hypothesis |
 | Entry 0 / Entry 3 / Blob 0 growth | Allocate the tables once with spare rows; drop the stale copies | ~46 KB per model, ~156 KB of Entry 3 | hypothesis |

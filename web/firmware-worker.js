@@ -74,6 +74,7 @@ var SOURCES = [
   "tools/features/fx_gate.py",
   "tools/features/gate_sidechain.py",
   "tools/features/gr.py",
+  "tools/features/io_mixer.py",
   "tools/features/label_color.py",
   "tools/features/long_press.py",
   "tools/features/metronome.py",
@@ -101,6 +102,7 @@ var SOURCES = [
   "src/m4/breathing_line.s",
   "src/m4/dsp_meter.s",
   "src/m4/gr_meter.s",
+  "src/m4/io_mix.inc",
   "src/m4/label_color.s",
   "src/m4/long_press.s",
   "src/m4/metronome.s",
@@ -121,6 +123,7 @@ var SOURCES = [
   "src/sharc/gate_sc.asm",
   "src/sharc/usb_monitor.asm",
   "src/sharc/main_send.asm",
+  "src/sharc/io_mix.asm",
 ];
 // The release's M4 code for the features (tools/m4cache.py); a page from a checkout has none, and offers no features.
 var CACHE = "m4cache.json";

@@ -56,3 +56,7 @@ All on RAM runs from `next`. The Volt 4 had the phones on input 1 and Main on in
     - the fix (`0x99`, the USB monitoring build's flags, MD5 `e4c8bbc9…`): -73.9, -92.1, -92.1, the menu at -18.8 dB.
   - Every level in the second session is about 19 dB below the first's (-73.8 against -54.7 and -73.9 against -54.8 at 0 dB), alike for both builds measured in both; the cause was not identified.
   - So USB monitoring dropped the trim on every preset load, as reading ID 3 explains. The fix keeps the trim through a preset load, as the build without USB monitoring does.
+
+## The Output Mixer
+
+- Global Settings > Ins/Outs > Output Mixer (`HX_IO_MIX`, needs `HX_USB_MONITOR`) rides in the same USB Input Trim code, +16 × 1000, and mixes buses A and B into each jack channel: [io-mixer.md](io-mixer.md).

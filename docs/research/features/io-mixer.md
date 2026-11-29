@@ -40,20 +40,33 @@ Input, Split and Output mixer blocks, so that the HX Stomp takes all four jack i
 - `0x23a2` (`0x8dbfa`) writes its 16 samples into a PM ring (SIMD, so 8 transfers of pairs), and `0x23a1` (`0x8dbdc`) reads 16 back. Amp composites use the same pair (`0x600164`..), so they're a generic ring or delay-line pair, not specific to the Input block. [hypothesis] In the Input block they carry the selected source into the block's output.
 - `0x238e` writes zeros: the silent source.
 
-## Input Mixer: the proposed design [hypothesis: not built]
+## Input Mixer [verified offline: ssim, `tests/test_io_mix.py`, and `m4emu`, `tests/test_usb_monitor.py`; not yet on the unit]
 
-1. **The four inputs every block, whatever the Input select says.** Our own code calls the stock reader code with **its own state**: `0x8cdbb` with a 3-word state for ch 2 and ch 5 (so the dual-ADC merge is exact, peak tracking included), and `0x8cdca` for Return ch 0 and 1. The readers only read the SPORT DMA buffers, so an extra call takes nothing from the stock instances. Cost: four 16-sample reads a block.
-2. **The mix point.** The Input block's two meters `0x2390` (members 34 and 37) read buffers 0 and 1 just before the Level gains. A wrapper that writes the mix into its input buffer, then runs the stock meter, changes everything after it: the meters, the gain, the gate and the output. That needs the Input block's meters told apart from every other `0x2390`. Input Sidechain already wraps `0x2390` and arms it from the Input block's `0x2a94` reader, but that arm needs a cable in Input L ([features/gate-sidechain.md](gate-sidechain.md)). Options:
-   - (A) a depth-1 writer from the Input blob to its meters, which marks them (Input SC's unbuilt option B);
-   - (B) the `0x23a1` members' call order inside the Input block (the first two `0x23a1` calls after the Input block's `0x238e`).
+Built on branch `io-mixer-page` (`HX_IO_MIX`):
 
-   Either has to share the `0x2390` wrapper with Input SC.
-3. **Per-input gates** (asked for as optional): one `0x2720` core per input, before the mix, keyed by its own input. Four cores at about 60 instructions a call cost about 250 instructions a block, and their state and Threshold/Decay need the same level transport as the mixer's rows.
-4. **Path B's input.** The preset has an input B (grid entry 10's key 14, its select key 5; [m4/split-routing.md](../m4/split-routing.md)). [hypothesis] If it is its own `0x600000` instance, the Input Mixer gives each path its own 4 → 2 mix, a superset of the requested Split Mixer (2 → 2 per path). Check on the unit: whether the second Input composite runs with a split at the start.
+- **Readers** [verified offline: `visa_dis.py --pm 0x8cdbb..0x8ce10`]: the Main reader `0x8cdbb` takes `DM(0, I0)` as its channel (0..2 the first ADC buffer word `0xc5b4c`'s, 3..5 the second's, `0xc5b4d`; 2 and 5 are the dual-ADC inputs, Main L and Main R) and keeps the crossfade gain and the peak in `DM(1..2, I0)`; the Return reader `0x8cdca` reads `0xc5b4e` (+1 when `DM(0, I0)` isn't 0). Both write 16 floats at `I2` (post-modified) and return; neither touches `I4`, `I5` or `MODE1`.
+- **The DSP** (`src/sharc/io_mix.asm`, `ENTRY_2A94`, `ENTRY_2A97`): while Input Mixer is On (`X_INON`), each reader call first runs what its registry entry had before (`CHAIN_2A94`: Input Sidechain's wrapper with `HX_GATE_SC`, which arms its meters, else the stock reader), then rewrites its 16 samples with its side's mix: L for Main L and Return L, R for the others. The four inputs are read once a block, by the stock readers' code with the mixer's own states (`X_IST`), into `X_A`/`X_B` (free until the output writers); the phones' writer, last in a block, clears the "read" flag. So whichever input the Input select routes, the Input block's L and R are the mix, and the meters, Level, gate and Input SC's key follow.
+- **Levels:** crosspoints 25..32 of the level codes (`patch_usbmon.input_code`), On at 33 (`input_on_code`). The M4 sends them after the Output Mixer's, On last.
+- **Settings** (`tools/features/input_mixer.py`): a section "Input Mixer": Mixer Input Off/On, and "Input L / Main L" … "Input R / Return R", Off or −60..+12 dB, defaults L ← Main L, R ← Main R. IDs `0x100..0x108`; On in container 132, the levels in **bits 24..30** of the mixers' containers (114, 115, 116, 132, 63, 74, 78, 101), whose bits 0..23 are full. Bit 31 stays clear, so the int is never negative.
+- **Cost:** Block 3 with both mixers: 291 data words and 492 instructions for `usb_monitor.asm` + `main_send.asm` + `io_mix.asm`; DSP time about four reader calls and 64 multiply-adds a block, plus one more reader call for each wrapped call [hypothesis: under 1 % of a block].
+- **Not built:** per-input gates (one `0x2720` core per input before the mix, about 250 instructions a block, with their own threshold codes), and a ramp on a level change (the Output Mixer ramps; the Input Mixer steps).
+- **On the unit:**
+  1. With Input Mixer Off, every Input select is stock (Main, Return, Multi).
+  2. On with the defaults: Input = Main L/R is unchanged; with a cable in Return only, set L ← Return L 0 dB: the Return plays through path A whatever the Input select.
+  3. Input SC still keys from the input (it now hears the mix).
+  4. The bits 24..30 levels survive a power-cycle [hypothesis: the Globals file writes the int whole].
+  5. No change in DSP %.
 
-## Split Mixer [hypothesis: not built]
+## Split Mixer: plan [hypothesis: not built]
 
-- Path B gets its audio from the split (Y 257, crossover 258, ...) at the split's position, and `splitToLower` must be 1 ([m4/split-routing.md](../m4/split-routing.md)). A 2 × 2 matrix per path at the split is a wrap of the split model's primitive, not found yet. If input B is its own Input block (above), the Input Mixer covers this instead.
+- **What it is:** each path's input its own 4 → 2 mix, so path A and path B can start from different blends (for example path A from Main L, path B from the Return).
+- **What's needed first, on the unit:**
+  1. With path B split at the start (its own Input B), is Input B a second `0x600000` composite, so its readers are a second set of `0x2a94`/`0x2a97` calls in the block? [hypothesis: yes; `m4/split-routing.md`: input B is grid entry 10, its select key 5]
+  2. Which Input block's readers run first in a block, path A's or B's?
+
+  A probe image can answer both: count the reader calls between two phones-writer calls, and note each call's `I0`, into a DM log the RAM run reads back (as the Input SC and GR probes did).
+- **Then the build** (small, on top of the Input Mixer): a reader-call counter that the phones' writer clears, and the instance `I0` of the block's first reader call. A call whose `I0` is in the other composite's range takes path B's rows, `X_INB` (8 more levels, crosspoints 34..41, the On moved to 42 or kept at 33 for both). 8 more settings need 8 more 7-bit fields: bits 24..30 of 105..113 (one field in each of 8 other features' containers), or the retired IDs 102/104/126/128 once checked (they have stock limits entries).
+- **A split in the middle of a path** (a Y split after blocks): the split model's primitive isn't found yet; a 2 × 2 matrix there is a wrap of it, a separate study.
 
 ## The Mixer's M4 side: design and implementation plan [hypothesis: not built]
 
@@ -100,7 +113,7 @@ What the user asked for (2026-11-29): levels set on the unit, not at build time;
   - **Guards** (`setting_ids.GUARDED`): a retired ID holds an earlier build's value or its stock limits value, so its container must hold `0b101` in bits 21..23, else the engine reads it as unset (every default), and the first store writes the guard with the defaults. No earlier value has those bits. Tests: `test_a_guarded_container_*`.
   - Value text: one 74-string table shared by all 24 (`patch_menu` now shares a table between settings with the same values), and the value-text cave compares IDs past `0xff` with `movw` + `cmp` (`test_value_text_serves_virtual_ids_past_0xff`).
   - **Sends** (`src/m4/usb_monitor.s`, `um_levels`): each send of path A's destination (a preset load, a boot, a Path A Out or Mixer change) sends the mode code and then all 24 level codes, so the trim's last word stays the mode code. A level's turn (`um_changed`, IDs `LEVEL_FIRST..+23`) forgets the mode code sent, so `um_apply` sends path A again. So the order question above is settled: the level codes never come last.
-  - Image: `HXtra_io_mix_page.hxf` (every feature, `HX_IO_MIX=1`), not loaded.
+  - Image: `HXtra_io_mixers.hxf` (every feature, `HX_IO_MIX=1`: both mixers, the MIDI CCs), not loaded. (`HXtra_io_mix_page.hxf` was the page alone.)
   - **On the unit:** (1) the section shows 8 pages, values and labels; (2) a level turn changes the sound at once, with no burst or dropout; (3) the levels survive a power-cycle, and a stock boot and back, which tests the guard and the Globals load of bits 0..23 of retired IDs [hypothesis: the load keeps them]; (4) 25 sends per preset load cause no lag or lost message [hypothesis].
   - [hypothesis] A turn re-sends path A's destination, 26 messages per detent. If a fast turn lags, send only the turned level (it needs the app and parameter handle outside `um_send`: keep them from the last send).
 - **Sending a level:** on each change of a mixer setting (`um_changed` already sees a change by ID), `usb_monitor.s` sends `level_code` for that crosspoint on USB Input Trim. Then it sends Path A Out's normal code again (trim + mode + Mixer), so the app's last value is a real trim. Otherwise a preset load could re-send a level code where a trim belongs [hypothesis: whether the app re-sends the last value on a preset load is not known for this parameter]. On boot, and on a preset load, all 24 levels go down again, 24 sends of the same function `um_send` uses. They're spaced if the app queue needs it [hypothesis].
@@ -178,6 +191,7 @@ The user first pictured the mixer as options on the presets' IN and OUT blocks. 
 1. Virtual IDs to `0x17d` (engine, menu, tests), and the container research above. **Done** on `io-mixer-ids`, for review.
 2. 24 level settings and the Mixer category (Option 1), `level_code` sends in `usb_monitor.s`, re-sends on boot and on preset load. Tests in `m4emu`, as `tests/test_usb_monitor.py` does. **Done** on `io-mixer-page` (see "Built" above).
 3. MIDI CC hook.
+3b. **Done:** Input Mixer (DSP and M4), on `io-mixer-page`. Split Mixer: needs the probe above first.
 4. Long-press "Mixer".
 5. Unit tests (with the user): `HXtra_io_mix_2.hxf`'s checks below, then a build with the page.
 6. Per-preset levels research: a hidden preset field, or the Input/Output blocks' own parameters taken over, as Input SC does on the Noise Gate.

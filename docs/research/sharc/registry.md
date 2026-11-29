@@ -11,6 +11,29 @@ The SHARC toolchain, the primitive registry, wrapping a primitive with a kernel 
 - Custom kernels: save and restore what they use (MODE1, R0..R7, I4..I6, L4..L6); clear `PEYEN|BDCST9` while running.
 - A kernel is installed as the entry of an otherwise unused primitive; `patch_amp.py patch --asm file.asm` places code at the addresses the `.section` lines give.
 
+## Where the primitives' code is, and which models use them [verified offline, 2026-11-28]
+
+Read from the stock registry (Entry 2's tag-4 block at `0x200000`, 8-word rows: id, ..., +4 the control function, +5 the process code) and every model blob's node tree in Entry 4, each composite expanded to its leaf primitives with `entry4_blob.parse_composite` (every member kind), mono and stereo blobs of a model counted as one model by display name.
+
+- **282 primitives.** By process code:
+  - 190 in 48-bit ISA in internal PM (`0x8cdbb..`);
+  - 4 in VISA in internal memory (`0x13ac4a..0x183138`, [visa.md](visa.md)), among them the Looper's `0x271e` at `0x182d07`;
+  - 88 in VISA in DDR2 (`0x6xxxxx`). These are ids `0x1`..`0x67`, the parameter-map ops (`0x2a`, `0x2b`, `0x43`, `0x54`, `0x58`, ...): no model's node tree has one. **No audio-rate code of stock runs from DDR2.** Control functions (+4) are DDR2 VISA throughout, as `0x60c964` is the Looper's.
+- **Shared code**: the three Invective amps (blobs 800/814, 801/815, 816/828) use 19 primitives and every one is shared with another model, so removing them frees no DSP code. Only 25 models have a primitive no other model uses; the largest, as the distance from its process entry to the next primitive's or its LDR block's end (an upper bound: a helper between them may be shared):
+
+| model | its own primitives | internal code, at most |
+|---|---|---|
+| Looper Mono, Looper Stereo, Shuffling Looper (`0x271e`, `0x9c53`, `0x9c54`) | 3 | `0x271e`: ~801 VISA parcels (16 bits each, ~400 words); the other two ~6 instructions each |
+| Industrial Fuzz | 1 | ~182 |
+| HX Room | 2 | ~179 |
+| Hot Springs | 1 | ~107 |
+| Grammatico GSG | 1 | ~96 |
+| Dynamix Flanger | 2 | ~89 |
+| the other 19 | 1..3 each | 3..66 each |
+
+- All 25 together: ~1,040 ISA instructions and the Looper's ~801 VISA parcels. Primitives with internal code that no model and no parameter map uses: 20 (~519 instructions by the same measure; `UNUSED_SHARC_PRIMS` lists 24, by Blob 0's members).
+- Factory presets that use these models have not been counted.
+
 ## Control functions [verified offline]
 
 - **[verified on unit]** A primitive's control function is called as (pid R4, pointer to the value R8, the core's state R12). R8 is one slot shared by all pids, followed by the writers {pid, 1, core}; R12's first words are the core's DM block (start, end, start), then its PM block. The value is not on the stack (`DM(1, I6)`) or in the core's state.

@@ -44,7 +44,8 @@ The HX Stomp has two processors. The **M4** (LPC4350, the CPU) runs the screen, 
 
 ### Models [verified offline]
 
-- **Preset model IDs stop at 832**: the app keeps 833-entry arrays indexed by preset ID (init loop `0x28e01182`) and rejects `id > 0x340` (`0x28e01518`, `0x28e01d30`, `0x28e0768e`, about 12 sites). Stock uses 823 of them, and NAM uses 147 and 148.
+- **Preset model IDs stop at 832**: the app keeps 833-entry arrays indexed by preset ID (init loop `0x28e01182`: 833 records of 290 bytes) and rejects `id > 0x340`. In the stock code (`0x28d8fa80..0x28e3fadc`, GNU objdump, 2026-11-28) the literal bound is at 32 compares, `cmp #832` (`0x28e01518`, `0x28e01522`, `0x28e0160c`, `0x28e01612`, `0x28e0174a`, `0x28e0175a`, `0x28e01d30`, `0x28e0768e`, `0x28e076be`, `0x28e07960`, `0x28e079a8`, `0x28e084ee`, `0x28e0866a`, `0x28e0918a`, `0x28e09ad0`, `0x28e0be00`, `0x28e0be54`, `0x28e0be7c`, `0x28e0bea2`, `0x28e0bf0c`, `0x28e0bfba`, `0x28e0bfea`, `0x28e0c060`, `0x28e0c0c2`, `0x28e0cf28`, `0x28e0d158`, `0x28e0d2d8`, `0x28e0d45e`, `0x28e0d47e`, `0x28e0d4a4`, `0x28e0d596`, `0x28e0f084`), and 833 is loaded as a size or count at 19 places, `movw #833` (`0x28e01182`, `0x28e01368`, `0x28e0153a`, `0x28e015ca`, `0x28e0162c`, `0x28e01688`, `0x28e0176e`, `0x28e017ca`, `0x28e1030e`, `0x28e103ac`, `0x28e10424`, `0x28e10782`, `0x28e10830`, `0x28e10888`, `0x28e10aee`, `0x28e10b56`, `0x28e10de2`, `0x28e10e80`, `0x28e167d4`). No compare takes 833 itself. A bound that is computed, or kept in a register or a table, would not show up in this search, so the list is a lower bound.
+- **Entry 4's blob count comes from the file** [verified offline, disassembly, 2026-11-28]: its directory has 864 entries, and model IDs follow blob indices, but `0x28da901a` opens Entry 4, checks the header's magic `0x28267e5e`, and keeps the header's blob count (864), directory offset and Blob 0 offset at `0x281e0da4` + 4, + 8, + 12. The blob lookup `0x28da9074` (index, &stream, &length) refuses an index at or past that count and reads the blob's {length, offset} at directory word offset + 2 × index. So the M4 takes a longer directory as the file gives it. The two other `cmp #864` (`0x28da831a`, `0x28da8448`) bound a 864-record queue of 12-byte records at `0x281de4f0` (its count at `0x281e0d70`), not Entry 4. Whether the SHARC side needs the directory has not been checked; it gets Blob 0 into a buffer of its own size (`patch_amp.expand_sharc_blob0_buffer`). Stock uses 823 of them, and NAM uses 147 and 148.
 - Each `add-model` appends new copies of the Static Model Table (~10 KB) and the UI Model Info Table (~36 KB) to segment 6, and leaves the old copies behind. The first model also copies Entry 3's string and descriptor tables (+156 KB once) and moves Blob 0 to Entry 4's tail (+1.98 MB once). Each Blob 0 clone appends a whole copy of the composite table.
 
 ### M4 memory [verified offline: reset handler `0x28d92598`]
@@ -73,7 +74,7 @@ The HX Stomp has two processors. The **M4** (LPC4350, the CPU) runs the screen, 
 | Problem | Way out | Gain | Status |
 | --- | --- | --- | --- |
 | Internal DSP RAM | NAM at 2 slots | +2,152 words | verified offline |
-| Internal DSP RAM | Put control-rate DSP code (control functions, the frame-tail writer) in DDR2. Stock already runs 88 of 282 primitives from DDR2 as VISA | most of our code | hypothesis |
+| Internal DSP RAM | Put control-rate DSP code in DDR2, as stock does: every DDR2 entry in the registry is a parameter-map op or a control function, none is audio-rate code ([sharc/registry.md](research/sharc/registry.md), "Where the primitives' code is"). Control-only code in Block 3 [verified offline, 2026-11-28: reached only from `CTRL_*`, by label, jump and fall-through]: FX Loop gate 78 of 151 instructions, GR meter 130 of 419, USB & Send Routing 27 of 258, Input Sidechain 49 of 149, the Metronome none; NAM's cold code (a slot's start, a model's load) 220 | ~426 words of the DSP features, ~330 of NAM's | hypothesis: stock's DDR2 code is all VISA; whether 48-bit ISA runs from DDR2 is not known |
 | Internal DSP RAM | Code of the 24 unused stock primitives (`UNUSED_SHARC_PRIMS`) | ~390 instructions in ~20 pieces | estimate |
 | Preset IDs | Relocate the 833-entry arrays and patch every bounds check | unlimited | hypothesis |
 | Entry 0 / Entry 3 / Blob 0 growth | Allocate the tables once with spare rows; drop the stale copies | ~46 KB per model, ~156 KB of Entry 3 | hypothesis |
@@ -84,6 +85,6 @@ The HX Stomp has two processors. The **M4** (LPC4350, the CPU) runs the screen, 
 2. The GR wrapper's cycles per call, with several hooked cores in one preset (EMUCLK, as `tools/nam_meter.py` does).
 3. Whether the internal DSP heaps (`0x965ed..`, `0xe1a00..0xe3cf1`) run short in a full preset.
 4. Our own SHARC code running from DDR2.
-5. The complete list of preset-ID bounds checks.
+5. The complete list of preset-ID bounds checks: the 32 literal `cmp #832` and 19 `movw #833` are known (Models above); computed bounds are not.
 
 Update this file when a number changes or an item above is measured.

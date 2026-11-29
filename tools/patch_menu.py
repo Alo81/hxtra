@@ -164,6 +164,7 @@ def bl(at, target):
 
 
 def cmp_imm(r, i):
+    assert 0 <= i <= 0xff, f'cmp r{r}, #{i:#x} has no 16-bit encoding'
     return 0x2800 | (r << 8) | i
 
 
@@ -201,7 +202,11 @@ def text_cave(at, tables):
     a = Asm(at)
     a.raw(bytes.fromhex('30b5 85b0'))       # push {r4,r5,lr}; sub sp,#0x14
     for pid, (table, max_, default) in tables.items():    # each ID's test next to its case, as a 16-bit bne reaches only 254 bytes
-        a.h(cmp_imm(0, pid))
+        if pid <= 0xff:
+            a.h(cmp_imm(0, pid))
+        else:                               # a virtual ID past 0xff: movw r4,#pid; cmp r0,r4 (r4 is free until the value)
+            a.raw(pa._encode_thumb_movw(4, pid))
+            a.h(0x42a0)
         a.b16('ne', f'not{pid}')
         a.h(0x684c, cmp_imm(4, max_))       # ldr r4,[r1,#4]: the value; cmp r4,#max
         a.b16('ls', f'in{pid}')
@@ -986,7 +991,14 @@ def add_category(p, sections, virt=None, extra=None, swaps=None):
     for cat, ids in grown.items():
         tables[cat] = p.add(b''.join(struct.pack('<H', pid) for pid in ids))
     every = [x for _, _, mine in sections for x in mine] + [x for mine in extra.values() for x in mine]
-    values = {pid: (p.add(b''.join(padded(v) for v in s.values)), s.max, s.default) for pid, s in every if s is not None}
+    shared = {}                     # one table per list of values: settings with the same values share it
+
+    def table(vs):
+        if vs not in shared:
+            shared[vs] = p.add(b''.join(padded(v) for v in vs))
+        return shared[vs]
+
+    values = {pid: (table(tuple(s.values)), s.max, s.default) for pid, s in every if s is not None}
 
     if sections:
         last = 5 + len(sections)

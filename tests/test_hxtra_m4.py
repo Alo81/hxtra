@@ -269,3 +269,12 @@ def test_dispatch_sends_each_category_to_its_own_table(m4emu, site):
             assert m.calls(generic) == [(PAGE, TABLES_BY_CAT[cat])], cat
         else:
             assert [at for at, _ in m.log] == [tbb if cat <= 5 else exit_], cat
+
+
+def test_value_text_serves_virtual_ids_past_0xff(m4emu):
+    # 0x150 and 0x17d need more than cmp's 8-bit immediate; 0x50 shares 0x150's low byte, so a truncated compare would mix them
+    wide = {0x50: DEMO, 0x150: Setting('a', b'Demo\nA', (b'A0', b'A1')), 0x17d: Setting('b', b'Demo\nB', (b'B0', b'B1', b'B2'))}
+    m, _ = text_fn(m4emu, wide)
+    assert [text(m, 0x150, v) for v in range(2)] == [b'A0', b'A1']
+    assert [text(m, 0x17d, v) for v in range(3)] == [b'B0', b'B1', b'B2']
+    assert text(m, 0x50, 1) == b'Top'

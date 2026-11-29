@@ -11,6 +11,7 @@ from features.output_mixer import STEP_0DB, level
 
 FLAG = 'HX_IO_MIX'
 WEB = False
+MENU = False                        # shown on the Mixer page (tools/features/mixer_page.py)
 ORDER = 103                         # after output_mixer (102)
 TITLE = 'Input Mixer'
 

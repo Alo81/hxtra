@@ -11,6 +11,7 @@ from features import Setting
 
 FLAG = 'HX_IO_MIX'
 WEB = False
+MENU = False                        # shown on the Mixer page (tools/features/mixer_page.py)
 ORDER = 102                         # after io_mixer (101)
 TITLE = 'Output Mixer'
 

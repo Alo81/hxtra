@@ -33,6 +33,13 @@
 .if SETTING_OUTPUT_MIXER_PHONES_R_B_R - LEVEL_FIRST != N_LEVELS - 1
 .error "the Output Mixer levels' IDs are not consecutive"
 .endif
+.equ INPUT_FIRST, SETTING_INPUT_MIXER_ON     @ the Input Mixer's On and 8 levels (tools/features/input_mixer.py), consecutive IDs
+.equ N_INPUT, 9
+.equ IN_XP, 25                      @ patch_usbmon.IN_FIRST: the Input Mixer's first crosspoint
+.equ INPUT_ON_XP, 33                @ patch_usbmon.INPUT_ON
+.if SETTING_INPUT_MIXER_R_RETURN_R - INPUT_FIRST != N_INPUT - 1
+.error "the Input Mixer settings' IDs are not consecutive"
+.endif
 .endif
 .equ SEND, 6
 
@@ -145,10 +152,13 @@ um_mode_done:
 .thumb_func
 um_changed:                         @ after the Global Settings slot repaint CHANGED(view, ID): a turn of this setting
 .if IO_MIX
-    sub.w r2, r1, #LEVEL_FIRST      @ or of an Output Mixer level: forget the mode code sent, so um_apply sends it all again
-    cmp r2, #N_LEVELS - 1
+    sub.w r2, r1, #LEVEL_FIRST      @ or of an Output Mixer level, or an Input Mixer setting: forget the mode code sent, so
+    cmp r2, #N_LEVELS - 1           @ um_apply sends it all again
+    bls 2f
+    sub.w r2, r1, #INPUT_FIRST
+    cmp r2, #N_INPUT - 1
     bhi 1f
-    adr r2, um_sent
+2:  adr r2, um_sent
     movs r3, #0xff
     strb r3, [r2, #1]
     b um_apply
@@ -217,16 +227,43 @@ um_code:                            @ -> r0 the mode code less 1: the setting, +
     moveq r0, r4
     pop {r4, pc}
 
-um_levels:                          @ (r4 the parameter context, r5 the app's instance, r2 the trim's handle): each Output Mixer level
-    push {r4-r8, lr}                @ to the DSP as its level code, LEVEL_BASE + 128 * crosspoint + step (io_mix.asm xc_lvl)
-    sub sp, #8                      @ the value {type, value} at sp
+um_levels:                          @ (r4 the parameter context, r5 the app's instance, r2 the trim's handle): each Output Mixer
+    push {r4-r8, lr}                @ level, then the Input Mixer's levels and its On last, to the DSP as level codes
+    sub sp, #8
     mov r6, r2
     movs r7, #0                     @ the crosspoint: the setting's place after LEVEL_FIRST, in patch_usbmon's row order
 um_levels_next:
     add.w r0, r7, #LEVEL_FIRST
     movs r1, #LEVEL_MAX
-    adr r2, um_defaults
+    adr.w r2, um_defaults
     ldrb r2, [r2, r7]
+    mov r3, r7
+    bl um_one
+    adds r7, #1
+    cmp r7, #N_LEVELS
+    blo um_levels_next
+    movs r7, #0
+um_levels_input:
+    adr r3, um_in
+    add.w r3, r3, r7, lsl #2
+    ldrh r0, [r3]
+    ldrb r1, [r3, #2]
+    ldrb r2, [r3, #3]
+    add.w r3, r7, #IN_XP            @ its crosspoint: IN_XP + 4 side + input for a level, INPUT_ON_XP for On, the last
+    cmp r7, #N_INPUT - 1
+    it eq
+    moveq r3, #INPUT_ON_XP
+    bl um_one
+    adds r7, #1
+    cmp r7, #N_INPUT
+    blo um_levels_input
+    add sp, #8
+    pop {r4-r8, pc}
+
+um_one:                             @ r0 ID, r1 its max, r2 its default, r3 its crosspoint; r4, r5, r6 um_levels': its level code
+    push {r7, lr}                   @ LEVEL_BASE + 128 * crosspoint + value (io_mix.asm xc_lvl)
+    sub sp, #8                      @ the value {type, value} at sp
+    mov r7, r3
     bl hxtra_setting_get
     ldr r1, =LEVEL_BASE
     add.w r1, r1, r7, lsl #7
@@ -242,11 +279,8 @@ um_levels_next:
     mov r3, sp
     ldr r12, =PARAM_SEND
     blx r12
-    adds r7, #1
-    cmp r7, #N_LEVELS
-    blo um_levels_next
     add sp, #8
-    pop {r4-r8, pc}
+    pop {r7, pc}
 
 um_defaults:                        @ each level's default, as hxtra_setting_get takes it
 .irp k, MAIN_L_A_L, MAIN_L_A_R, MAIN_L_B_L, MAIN_L_B_R, MAIN_R_A_L, MAIN_R_A_R, MAIN_R_B_L, MAIN_R_B_R, SEND_L_A_L, SEND_L_A_R, SEND_L_B_L, SEND_L_B_R, SEND_R_A_L, SEND_R_A_R, SEND_R_B_L, SEND_R_B_R, PHONES_L_A_L, PHONES_L_A_R, PHONES_L_B_L, PHONES_L_B_R, PHONES_R_A_L, PHONES_R_A_R, PHONES_R_B_L, PHONES_R_B_R
@@ -263,7 +297,7 @@ um_midi:                            @ owns MIDI receive's call at 0x28d9b91a of 
     movs r2, #SETTING_OUTPUT_MIXER_CC_DEFAULT
     bl hxtra_setting_get
     cbz r0, um_midi_stock           @ Off
-    adr r1, um_cc_first
+    adr.w r1, um_cc_first
     ldrb r1, [r1, r0]
     subs r6, r4, r1
     cmp r6, #N_LEVELS - 1
@@ -300,6 +334,12 @@ um_half:
     .float 0.5
 um_cc_first:                        @ by the setting's value: the window's first CC (output_mixer.CC_FIRST)
     .byte 0, 82, 104
+.p2align 2
+um_in:                              @ the Input Mixer's settings as um_levels sends them, the levels then On: {ID, max, default}
+.irp k, L_MAIN_L, L_MAIN_R, L_RETURN_L, L_RETURN_R, R_MAIN_L, R_MAIN_R, R_RETURN_L, R_RETURN_R, ON
+    .hword SETTING_INPUT_MIXER_\k
+    .byte SETTING_INPUT_MIXER_\k\()_MAX, SETTING_INPUT_MIXER_\k\()_DEFAULT
+.endr
 .p2align 1
 .else
 .set um_code, um_setting            @ no Output Mixer: the code is the setting, and the module is as before it

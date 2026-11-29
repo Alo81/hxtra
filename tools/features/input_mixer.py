@@ -1,0 +1,28 @@
+"""Input Mixer: a Global Settings section of its own. On, the Input blocks' L and R each play a mix of the four inputs (Main L,
+Main R, Return L, Return R), whatever their Input select says: one level a crosspoint, Off or -60..+12 dB in 1 dB steps, as the
+Output Mixer's (tools/features/output_mixer.py). Off (the default), the Input blocks are stock. Their meters, Level, gate and
+Input Sidechain's key all hear the mix.
+
+src/sharc/io_mix.asm wraps the jack readers (tools/patch_usbmon.py); src/m4/usb_monitor.s sends On and each level as level codes
+(patch_usbmon.input_code, input_on_code) with the Output Mixer's, on each send of path A's destination and again on a turn.
+Built with HX_IO_MIX, from a checkout only (WEB False). docs/research/features/io-mixer.md, "Input Mixer"."""
+from features import Setting
+from features.output_mixer import STEP_0DB, VALUES
+
+FLAG = 'HX_IO_MIX'
+WEB = False
+ORDER = 103                         # after output_mixer (102)
+TITLE = 'Input Mixer'
+
+SIDES = (('l', b'Input L'), ('r', b'Input R'))                    # patch_usbmon.IN_SIDES
+SOURCES = (('main_l', b'Main L'), ('main_r', b'Main R'), ('return_l', b'Return L'), ('return_r', b'Return R'))   # IN_SOURCES
+STOCK = {'l': 'main_l', 'r': 'main_r'}
+
+SETTINGS = (Setting('on', b'Mixer\nInput', (b'Off', b'On')),) + tuple(
+    Setting(f'{side}_{src}', head + b'\n' + tail, VALUES, default=STEP_0DB if STOCK[side] == src else 0)
+    for side, head in SIDES for src, tail in SOURCES)
+
+
+def apply(p):
+    if 'io_mixer' not in p.values:
+        raise SystemExit('input_mixer: it needs io_mixer (HX_IO_MIX) and USB monitoring (HX_USB_MONITOR)')

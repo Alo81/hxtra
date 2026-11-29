@@ -106,6 +106,17 @@ VIRTUAL = (   # (virtual ID, container ID, first bit, bits, the '<feature>.<key>
     (0xfd, 120, 7, 7, 'output_mixer.phones_r_b_l', ''),
     (0xfe, 120, 14, 7, 'output_mixer.phones_r_b_r', ''),
     (0xff, 132, 0, 2, 'output_mixer.cc', ''),
+    (0x100, 132, 2, 2, 'input_mixer.on', ''),
+    # the Input Mixer's levels: bits 24..30 of the mixers' containers, whose bits 0..23 are full (bit 31 stays clear, so the
+    # int is never negative) [hypothesis: the Globals file keeps them; if not, they read their defaults after a boot]
+    (0x101, 114, 24, 7, 'input_mixer.l_main_l', ''),
+    (0x102, 115, 24, 7, 'input_mixer.l_main_r', ''),
+    (0x103, 116, 24, 7, 'input_mixer.l_return_l', ''),
+    (0x104, 132, 24, 7, 'input_mixer.l_return_r', ''),
+    (0x105, 63, 24, 7, 'input_mixer.r_main_l', ''),
+    (0x106, 74, 24, 7, 'input_mixer.r_main_r', ''),
+    (0x107, 78, 24, 7, 'input_mixer.r_return_l', ''),
+    (0x108, 101, 24, 7, 'input_mixer.r_return_r', ''),
 )
 
 

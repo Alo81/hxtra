@@ -76,6 +76,7 @@ var SOURCES = [
   "tools/features/gr.py",
   "tools/features/io_mixer.py",
   "tools/features/output_mixer.py",
+  "tools/features/input_mixer.py",
   "tools/features/label_color.py",
   "tools/features/long_press.py",
   "tools/features/metronome.py",

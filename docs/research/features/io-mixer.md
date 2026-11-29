@@ -4,7 +4,7 @@ Input, Split and Output mixer blocks, so that the HX Stomp takes all four jack i
 
 ## What limits the design [verified offline unless tagged]
 
-- **No new blocks or app parameters.** Blob 1 (the app graph) cannot change at all ([sharc/usb-routing.md](../sharc/usb-routing.md), "Blob 1 cannot change"), and HX Edit drops models it doesn't know ([HX_EDIT_DROPS_NAM.md](../HX_EDIT_DROPS_NAM.md)). So the mixers can't be new blocks in a preset. Their levels have to come from Global Settings (as Path A Out does), or from a stock block's parameters taken over (as Input SC does on the Noise Gate).
+- **No new app parameters, but new block models are possible.** Blob 1 (the app graph) cannot change at all ([sharc/usb-routing.md](../sharc/usb-routing.md), "Blob 1 cannot change"), so the I/O blocks and their parameters stay as they are. New *effect* models can be added, though, as NAM, the Metronome and the open MIDI block (#223) and Phones block (#224) PRs do (`tools/fx_block.py`); HX Edit drops models it doesn't know ([HX_EDIT_DROPS_NAM.md](../HX_EDIT_DROPS_NAM.md)). So the levels can come from Global Settings (as Path A Out does), from a stock block's parameters taken over (as Input SC does on the Noise Gate), or from a Mixer block model of our own ("Option B" below).
 - **Global Settings IDs are scarce, and stored bits more so.** Virtual IDs run 0xcc..0xf9 (46); after this branch's `0xe6` (Output Mixer), 19 are left. The range can likely grow ("More room for settings" below). The request's levels number 8 (input) + 4 per path (split) + 24 (output) = 40. The Output Mixer alone needs 24 levels × 7 bits = 168 bits of storage.
 - **The transport to the DSP is one float.** The M4 reaches the DSP only through app parameters, and the one we can use is USB Input Trim (`usbInGain0_1`), which Path A Out already shares. The Output Mixer adds one more bit to that code (+16 × 1000), and level codes from 1,000,000 up (below).
 - **DSP room.** The mixer costs 399 words of Block 3. Every DSP feature with the mixer takes 2,088 of the 2,528 words beside 2 NAM slots, leaving 440. Before every feature's control functions moved to DDR2 (`tools/block3.py`, "Control code in DDR2") the same selection needed 2,589 and did not fit.
@@ -126,6 +126,36 @@ What the user asked for (2026-11-29): levels set on the unit, not at build time;
 
 - Already covered by the stock Volume Knob Controls: Main+HP puts the knob on every jack with the mixer, and Phones keeps it on the phones (above). No new value needed. Check on the unit.
 - If a third choice is wanted, "Main+Snd+HP" vs "Main+HP" without the Send, it would be a mixer setting, not a stock value. A stock value is an app parameter (`masterVolSelect`) whose select node has only two inputs.
+
+### Option B: a Mixer block (per preset, MIDI for free) [hypothesis: not built; for the user's decision]
+
+The user first pictured the mixer as options on the presets' IN and OUT blocks. Those can't change, but a new block model can carry the mixer instead:
+
+- **What it is:** a Send/Return-category model ("Mixer"), built with `tools/fx_block.py` as #223 and #224 build theirs. Its DSP process passes audio through unchanged. Its parameters are the mixer's levels, and its control function (in DDR2, as `X_CTRL`) writes `X_ROWS`, as the level codes do now. The block is a control surface; the mixing stays at the writers, where both buses are.
+- **What it gives, all from stock machinery:**
+  - levels saved per preset;
+  - snapshots changing levels (snapshot-controlled parameters);
+  - **every level MIDI-controllable** through Controller Assign (MIDI CC), or on an EXP pedal or footswitch;
+  - the block's own Edit view as the Mixer page: no settings IDs and no container bits at all, and no custom page code.
+- **What it costs:**
+  - one of the 8 free preset IDs, about 46 KB of Entry 0, about 15 KB of Entry 4 and 3,250 Blob 0 words ([resource-limits.md](../resource-limits.md));
+  - **Entry 3, the tight one:** only 1..11 KB is left, about 1 KB of knobs per model. 24 levels may be too many for one model. Options:
+    - two blocks (Mixer A for bus A's 12 levels, Mixer B for bus B's);
+    - 12 knobs, one per jack and source pair, with L and R tied as a stereo pair;
+    - fewer: 6 jack levels plus a source select per jack.
+  - DSP time: a pass-through costs about nothing.
+  - HX Edit drops the block from a preset it saves, as it drops NAM. The unit keeps it.
+- **A preset without the block:** the mixer keeps stock routing (the default rows), or the global levels, if both are built. Decide.
+- **Recommendation:**
+  - Option B fits the asks (per preset, MIDI, on the blocks) better than the Global Settings page, and avoids the settings-room problem.
+  - The global page (Option 1 above) needs the ID range widened, or the retired IDs as containers, before its 24 levels fit.
+  - **Proposal:** build Option B first, with the Entry 3 measurement as its first step, and keep the global page as a fallback.
+
+### Coordination with the Phones block PR (#224)
+
+- #224 also wraps the phones' writer `0x2aab` and the Level gain's control function (`CTRL_80`), and carries its mode in the same USB Input Trim word: trim + 1000 × K, K = U + 5 × H.
+- The Output Mixer's +16 × 1000 bit and its level codes (≥ 1,000,000) sit above #224's K range (K ≤ 14), so the codes can coexist. The wrappers must chain as #224 already chains `phones.asm` into `main_send.asm`'s `ENTRY_2AAB`: one wrapper per primitive, and one `X_CTRL`/`CTRL_80` split.
+- Whichever merges second rebases onto the other. #224's phones bus is also a natural fifth source for the mixer (the Phones block's bus to any jack).
 
 ### Implementation order
 

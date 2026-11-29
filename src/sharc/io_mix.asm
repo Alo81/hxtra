@@ -39,6 +39,8 @@
 .equ CHAIN_2A94, XI_CHAIN_2A94          // what each reader's registry entry was before: Input SC's wrapper, or the stock code
 .equ CHAIN_2A97, XI_CHAIN_2A97          // (tools/patch_usbmon.py reads it)
 .equ N_IN, 8                            // the Input Mixer's crosspoints: 2 rows of 4 inputs, after N_XP; then its On
+.equ ROW, 11                            // X_ROWS' words a row
+.equ N_ROWS, 6                          // then each row's output level
 .equ TWO, 0x40000000
 
 .section dm XM_DM_BASE
@@ -50,8 +52,8 @@ X_I0:     .space 1
 X_SAVE:   .space 16
 X_A:      .space 32                     // bus A this block: the Main writer's input, ch 0 (Main L) then ch 1 (Main R)
 X_B:      .space 32                     // bus B: the Send writer's input, ch 0 (Send L) then ch 1 (Send R)
-// a row, 10 words: the DM word holding its jack pair's buffer, its word in a frame (the channel), 1 when in use, its kind
-// (0 Main, 1 Send, 2 phones), its last A and B factors (the ramp), its four levels {A L, A R, B L, B R}
+// a row, 11 words: the DM word holding its jack pair's buffer, its word in a frame (the channel), 1 when in use, its kind
+// (0 Main, 1 Send, 2 phones), its last A and B factors (the ramp), its four levels {A L, A R, B L, B R}, its output level
 X_ROWS:
 XM_ROWS
 X_ROWS_END:
@@ -201,6 +203,9 @@ x_rowloop:
     F0 = F0 * F3;                       // PT / VOL_T
     F2 = MIN(F0, F2);
 x_factors:
+    F0 = DM(10, I5);                    // the output's own level, on the whole row
+    F2 = F2 * F0;
+    F3 = F3 * F0;
     // the ramp: from the row's last factors to these over the block's 16 samples
     F0 = DM(4, I5);
     F1 = DM(5, I5);
@@ -245,7 +250,7 @@ x_factors:
 x_l:  DM(I1, M5) = R0;
 x_next:
     R0 = I5;
-    R1 = 10;
+    R1 = ROW;
     R0 = R0 + R1;
     I5 = R0;
     R1 = X_ROWS_END;
@@ -402,8 +407,9 @@ xc_lvl:                                 // F0 the code: 1000000 + 128 * crosspoi
     IF EQ JUMP xc_phm;
     R1 = 3;
     R12 = R0 AND R1;                    // its source
-    R0 = LSHIFT R0 BY -2;               // its row: X_ROWS + 10 row + 6 + source
+    R0 = LSHIFT R0 BY -2;               // its row: X_ROWS + ROW * row + 6 + source
     R1 = R0 + R0;
+    R1 = R1 + R0;
     R0 = LSHIFT R0 BY 3;
     R0 = R0 + R1;
     R0 = R0 + R12;
@@ -445,7 +451,7 @@ xc_put:
 xc_in:                                  // N_XP + 1 + k: X_IN's level k (L's four, then R's); N_XP + 1 + N_IN: Input Mixer On
     R1 = N_XP + 1 + N_IN;
     COMP(R0, R1);
-    IF GT JUMP xc_ret;                  // none of ours
+    IF GT JUMP xc_out;                  // an output's level, or none
     IF EQ JUMP xc_inon;
     R1 = X_IN - N_XP - 1;
     R0 = R0 + R1;
@@ -454,6 +460,21 @@ xc_in:                                  // N_XP + 1 + k: X_IN's level k (L's fou
 xc_inon:
     DM(X_INON) = R8;                    // step 0 Off, 1 On
     JUMP xc_ret;
+xc_out:                                 // N_XP + 2 + N_IN + row: that row's output level (word 10)
+    R1 = N_XP + 2 + N_IN;
+    R0 = R0 - R1;
+    IF LT JUMP xc_ret;
+    R1 = N_ROWS - 1;
+    COMP(R0, R1);
+    IF GT JUMP xc_ret;                  // none of ours
+    R1 = R0 + R0;
+    R1 = R1 + R0;
+    R0 = LSHIFT R0 BY 3;
+    R0 = R0 + R1;
+    R1 = X_ROWS + 10;
+    R0 = R0 + R1;
+    I4 = R0;
+    JUMP xc_conv;
 xc_phm:
     DM(X_PHM) = R8;
 xc_ret:

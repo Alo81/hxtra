@@ -88,6 +88,7 @@ PHONES_MODE = len(MIX_DESTS) * len(MIX_SOURCES)     # the crosspoint whose step 
 IN_SIDES, IN_SOURCES = ('l', 'r'), ('main_l', 'main_r', 'return_l', 'return_r')     # the Input Mixer's rows and inputs (X_IN)
 IN_FIRST = PHONES_MODE + 1                          # its crosspoints: IN_FIRST + 4 side + input
 INPUT_ON = IN_FIRST + len(IN_SIDES) * len(IN_SOURCES)   # the crosspoint whose step is Input Mixer On (0 or 1)
+OUT_FIRST = INPUT_ON + 1                            # each output's own level: OUT_FIRST + its row (MIX_DESTS order)
 
 
 def level_code(dest, src, db):
@@ -104,6 +105,14 @@ def input_code(side, src, db):
     if not (db is None or (db == int(db) and 0 < step < STEPS)):
         raise ValueError(f'a level is None or a whole dB -60..+12, not {db!r}')
     return LEVEL_BASE + 128 * (IN_FIRST + IN_SIDES.index(side) * len(IN_SOURCES) + IN_SOURCES.index(src)) + step
+
+
+def output_code(dest, db):
+    """The value that sets an output's own level, on its whole row (io_mix.asm xc_out): db as level_code's."""
+    step = 0 if db is None else int(db) + STEP_0DB
+    if not (db is None or (db == int(db) and 0 < step < STEPS)):
+        raise ValueError(f'a level is None or a whole dB -60..+12, not {db!r}')
+    return LEVEL_BASE + 128 * (OUT_FIRST + MIX_DESTS.index(dest)) + step
 
 
 def input_on_code(on):
@@ -135,7 +144,7 @@ def _mix_text(rows, chain=(JACK_PROC, RETURN_PROC)):
     for d in MIX_DESTS:
         buf, ch, kind = MIX_JACKS[d]
         recs.append(f'    .word {buf}, {ch}, 1, {kind}, 0, 0\n'
-                    f'    .float {", ".join(repr(float(x)) for x in rows.get(d, MIX_STOCK[d]))}')
+                    f'    .float {", ".join(repr(float(x)) for x in rows.get(d, MIX_STOCK[d]))}, 1.0')     # output level 0 dB
     text = open(MIX_ASM).read().replace('XM_ROWS', '\n'.join(recs))
     return text.replace('XI_CHAIN_2A94', f'{chain[0]:#x}').replace('XI_CHAIN_2A97', f'{chain[1]:#x}')
 

@@ -287,7 +287,7 @@ def set_level(s, syms, code):
 
 
 def row_levels(s, syms, dest):
-    base = syms['X_ROWS'] + 10 * pu.MIX_DESTS.index(dest) + 6
+    base = syms['X_ROWS'] + 11 * pu.MIX_DESTS.index(dest) + 6
     return [u2f(s.rd(base + k)) for k in range(4)]
 
 
@@ -478,3 +478,34 @@ def test_sizes_and_places_with_input_sidechain_built_too(monkeypatch):
     assert pu.dsp_size()[1] > 0 and pu.mode_word() >= dm
     _, syms = sasm.assemble(pu.dsp_asm(dm, pm), 'usb_monitor.asm')
     assert 'ENTRY_2A94' in syms
+
+
+@pytest.mark.parametrize('dest', pu.MIX_DESTS)
+def test_an_outputs_own_level_scales_its_whole_row(dest):
+    dsp = build('main_l=a_l,b_l;main_r=a_r,b_r;send_l=a_l,b_l;send_r=a_r,b_r;phones_l=a_l,b_l;phones_r=a_r,b_r')
+    s, syms = dsp
+    jack, side = {'main': 'main', 'send': 'send', 'phones': 'phones'}[dest.rsplit('_', 1)[0]], 'lr'.index(dest[-1])
+    both = [x + y for x, y in zip(*((AL, BL) if side == 0 else (AR, BR)))]
+    block(dsp, (AL, AR), (BL, BR))
+    out = block(dsp, (AL, AR), (BL, BR))
+    assert near(out[jack][side], both)
+    set_level(s, syms, pu.output_code(dest, -6))
+    block(dsp, (AL, AR), (BL, BR))                  # ramps
+    out = block(dsp, (AL, AR), (BL, BR))
+    assert near(out[jack][side], [x * 10 ** (-6 / 20) for x in both])
+    other = (jack, 1 - side)
+    assert near(out[other[0]][other[1]], [x + y for x, y in zip(*((AL, BL) if side == 1 else (AR, BR)))]), 'the other side kept'
+    assert row_levels(s, syms, dest) == [1.0, 0.0, 1.0, 0.0] if side == 0 else True, 'its sources untouched'
+    set_level(s, syms, pu.output_code(dest, None))
+    block(dsp, (AL, AR), (BL, BR))
+    out = block(dsp, (AL, AR), (BL, BR))
+    assert near(out[jack][side], [0.0] * 16), 'Off mutes the output'
+
+
+def test_output_codes_follow_the_input_mixers_and_past_them_are_ignored():
+    assert pu.OUT_FIRST == pu.INPUT_ON + 1 and pu.output_code('main_l', 0) == pu.LEVEL_BASE + 128 * pu.OUT_FIRST + 61
+    dsp = build('1')
+    s, syms = dsp
+    before = [s.rd(syms['X_ROWS'] + k) for k in range(66)]
+    set_level(s, syms, pu.LEVEL_BASE + 128 * (pu.OUT_FIRST + 6) + 61)
+    assert [s.rd(syms['X_ROWS'] + k) for k in range(66)] == before

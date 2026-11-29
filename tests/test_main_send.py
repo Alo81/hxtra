@@ -6,6 +6,7 @@ import struct
 
 import pytest
 
+import block3
 import patch_usbmon as pu
 import sasm
 import ssim
@@ -162,6 +163,7 @@ def test_a_full_sum_clips_as_the_writers_do(dsp):
 def test_main_send_follows_usb_monitor():
     dm, pm = 0xe7a00, 0xe5000
     secs, syms = sasm.assemble(pu.dsp_asm(dm, pm), 'usb_monitor.asm')
+    secs = [s for s in secs if not block3.in_ddr2(s)]        # CTRL_80, in DDR2: tests/test_usbmon.py
     um, ms = [s for s in secs if s.kind == 'pm']
     assert syms['USB_MODE'] == dm and syms['S_I1'] == dm + 21, 'its data right after usb_monitor.asm\'s, the mode word first'
     assert ms.addr % 2 == 0 and 0 <= ms.addr - (pm + len(um.words)) <= 1, 'its code from the next even one'

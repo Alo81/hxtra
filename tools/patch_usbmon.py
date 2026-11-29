@@ -86,30 +86,47 @@ def _mix_text(rows):
     return open(MIX_ASM).read().replace('XM_ROWS', '\n'.join(recs))
 
 
-def dsp_asm(dm, pm, env=os.environ):
+def dsp_asm(dm, pm, env=os.environ, ctrl=None):
     """usb_monitor.asm with its data at dm and its code at pm, main_send.asm's right after each (USB_MODE stays the first word),
-    and with HX_IO_MIX io_mix.asm's after main_send.asm's."""
+    and with HX_IO_MIX io_mix.asm's after main_send.asm's; the control functions in DDR2 from ctrl (default: dsp_ctrl_place())."""
     rows = mix_rows(env)
-    um = _hooks(open(ASM).read(), rows is not None).replace('UM_DM_BASE', f'{dm:#x}').replace('UM_PM_BASE', f'{pm:#x}')
+    ctrl = block3.ctrl_place(FLAG, env) if ctrl is None else ctrl
+    um = _hooks(open(ASM).read(), rows is not None)
+    for k, v in (('UM_DM_BASE', dm), ('UM_PM_BASE', pm), ('UM_CTRL_BASE', ctrl)):
+        um = um.replace(k, f'{v:#x}')
     secs, _ = pa.sasm.assemble(um + STAND_INS, 'usb_monitor.asm')
-    n_dm, n_pm = (sum(len(s.words) for s in secs if s.kind == k) for k in ('dm', 'pm'))
+    n_dm, n_pm = (sum(len(s.words) for s in secs if s.kind == k and not block3.in_ddr2(s)) for k in ('dm', 'pm'))
+    n_ctrl = sum(len(s.words) for s in secs if block3.in_ddr2(s))
     main_pm = pm + n_pm + (n_pm & 1)    # from an even instruction, as each Block 3 feature starts
     ms = _hooks(open(MAIN_ASM).read(), rows is not None).replace('SM_DM_BASE', f'{dm + n_dm:#x}').replace('SM_PM_BASE', f'{main_pm:#x}')
     if rows is None:
         return um + '\n' + ms
     secs, _ = pa.sasm.assemble(um + '\n' + ms + STAND_INS.replace('.equ SEND_VOL, 0\n', ''), 'main_send.asm')
-    dm_end, pm_end = (max(s.addr + len(s.words) for s in secs if s.kind == k) for k in ('dm', 'pm'))
-    xm = _mix_text(rows).replace('XM_DM_BASE', f'{dm_end:#x}').replace('XM_PM_BASE', f'{pm_end + (pm_end & 1):#x}')
+    dm_end, pm_end = (max(s.addr + len(s.words) for s in secs if s.kind == k and not block3.in_ddr2(s)) for k in ('dm', 'pm'))
+    xm = _mix_text(rows)
+    for k, v in (('XM_DM_BASE', dm_end), ('XM_PM_BASE', pm_end + (pm_end & 1)), ('XM_CTRL_BASE', ctrl + n_ctrl + (n_ctrl & 1))):
+        xm = xm.replace(k, f'{v:#x}')
     return um + '\n' + ms + '\n' + xm
 
 
+def _assembled():
+    secs, syms = pa.sasm.assemble(dsp_asm(nam_multi.B3, nam_multi.NW3, ctrl=block3.CTRL_PM_LO), 'usb_monitor.asm')
+    return secs
+
+
 def dsp_size():
-    """(data words, instructions) of usb_monitor.asm and main_send.asm (and io_mix.asm with HX_IO_MIX), the instructions between
-    them that even each one's start counted."""
-    secs, _ = pa.sasm.assemble(dsp_asm(nam_multi.B3, nam_multi.NW3), 'usb_monitor.asm')
+    """(data words, instructions) in Block 3 of usb_monitor.asm and main_send.asm (and io_mix.asm with HX_IO_MIX), the
+    instructions between them that even each one's start counted."""
+    secs = [s for s in _assembled() if not block3.in_ddr2(s)]
     pm = sorted((s for s in secs if s.kind == 'pm'), key=lambda s: s.addr)
     assert all(b.addr >= a.addr + len(a.words) for a, b in zip(pm, pm[1:])), "the files' code in order, none overlapping"
     return sum(len(s.words) for s in secs if s.kind == 'dm'), max(s.addr + len(s.words) for s in pm) - min(s.addr for s in pm)
+
+
+def dsp_ctrl_size():
+    """The instructions of the control functions in DDR2 (tools/block3.py ctrl_place), the one that evens X_CTRL's start counted."""
+    ctrl = sorted((s for s in _assembled() if block3.in_ddr2(s)), key=lambda s: s.addr)
+    return ctrl[-1].addr + len(ctrl[-1].words) - ctrl[0].addr
 
 
 def dsp_place():
@@ -120,7 +137,7 @@ def dsp_place():
 def mode_word(env=os.environ):
     """USB_MODE's DM address in the build env describes: the word the output writers' wrappers read."""
     dm, pm = block3.place(FLAG, env)
-    _, syms = pa.sasm.assemble(dsp_asm(dm, pm), 'usb_monitor.asm')
+    _, syms = pa.sasm.assemble(dsp_asm(dm, pm, env), 'usb_monitor.asm')
     return syms['USB_MODE']
 
 
@@ -131,10 +148,10 @@ def patch_dsp(l6ia_bytes, log=print):
     secs, syms = pa.sasm.assemble(dsp_asm(dm, pm), 'usb_monitor.asm')
     entries = pa.l6ia.parse(l6ia_bytes)
     e2 = l6ia_bytes[entries[2]['payload_off']: entries[2]['payload_off'] + entries[2]['payload_len']]
-    ldr = []
+    ldr = block3.ldr(secs)
     for sec in secs:
-        ldr += (pa.pack_init_l48 if sec.kind == 'pm' else pa.pack_init_l32)(sec.addr, sec.words)
-        log(f"[+] Entry 2: USB monitor {len(sec.words)} {'instructions' if sec.kind == 'pm' else 'words'} @ {sec.kind.upper()} {sec.addr:#x}")
+        where = 'DDR2 ISA' if block3.in_ddr2(sec) else sec.kind.upper()
+        log(f"[+] Entry 2: USB monitor {len(sec.words)} {'instructions' if sec.kind == 'pm' else 'words'} @ {where} {sec.addr:#x}")
     ldr += pa.wrap_primitive(e2, f'{SEND:#x}:{SEND_PROC:#x}', syms['ENTRY_2AAA'])
     ldr += pa.wrap_primitive(e2, f'{MAIN:#x}:{MAIN_PROC:#x}', syms['ENTRY_2AA8'])
     ldr += pa.wrap_primitive(e2, f'{PHONES:#x}:{PHONES_PROC:#x}', syms['ENTRY_2AAB'])

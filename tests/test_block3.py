@@ -63,7 +63,7 @@ def test_room_ends_at_an_even_instruction():
 
 
 def test_costs_are_whole_instruction_pairs():
-    assert {f: block3.cost(f) for f in EVERY} == {'HX_CLICK': 213, 'HX_FX_GATE': 291, 'HX_GR': 780, 'HX_USB_MONITOR': 507,
+    assert {f: block3.cost(f) for f in EVERY} == {'HX_CLICK': 213, 'HX_FX_GATE': 291, 'HX_GR': 780, 'HX_USB_MONITOR': 468,
                                                         'HX_GATE_SC': 324}
     for f in EVERY:
         n_dm, n_pm = block3.size(f)
@@ -159,3 +159,39 @@ def test_slots_build(tmp_path, flags):
     assert ('NAM A2 Lite' in r.stdout) == (slots != '0')
     assert hashlib.md5(out.read_bytes()).hexdigest() == SLOTS_BUILT_MD5[flags]
 
+
+
+# ---- control code in DDR2 (ctrl_place, ddr2_ldr)
+
+def test_the_ddr2_room_is_between_nam_s_tables_and_heap_4():
+    import nam_multi
+    import patch_amp as pa
+    assert all(block3.layout(s).ddr2_to == block3.CTRL_DM_LO for s in (3, 2, 1)), "NAM's DDR2 tables end where the room starts"
+    assert pa.HEAP6_MOVED[1] < block3.CTRL_DM_LO and nam_multi.DDR2_END == 0x328000, 'Heap 6 below it, Heap 4 from 0x328000'
+    lo, hi = block3.CTRL_PM_LO, block3.CTRL_PM_HI
+    assert lo % 2 == 0 and hi % 2 == 0 and lo * 3 // 2 >= block3.CTRL_DM_LO and hi * 3 // 2 <= nam_multi.DDR2_END
+    assert block3.DDR2_ISA[0] <= lo and hi <= 0x5ffffd, 'ISA in DDR2 (HWR 4-44: not its last three words)'
+
+
+def test_ddr2_code_loads_as_data_from_three_halves_its_address():
+    import patch_amp as pa
+    words = [0x0f0012345678, 0x0a3e01000000, 0x112233445566]
+    tag, count, addr, *data = block3.ddr2_ldr(block3.CTRL_PM_LO, words)
+    assert (tag, count, addr) == (4, 6, block3.CTRL_PM_LO * 3 // 2), 'a 32-bit data block: two instructions in three words'
+    assert data == pa.pack_init_l48(0, words)[3:]
+    units = b''.join(w.to_bytes(4, 'little') for w in data)
+    assert [int.from_bytes(units[6 * k:6 * k + 6], 'little') for k in range(3)] == words, 'instruction k at 16-bit unit 3k'
+    with pytest.raises(AssertionError):
+        block3.ddr2_ldr(block3.CTRL_PM_LO + 1, words)
+    with pytest.raises(AssertionError):
+        block3.ddr2_ldr(block3.CTRL_PM_HI - 2, words)
+
+
+def test_ctrl_place_packs_the_features_from_the_bottom():
+    env = {f: '1' for f in EVERY}
+    at = [block3.ctrl_place(f, env) for f in EVERY]
+    sizes = [block3.ctrl_size(f) for f in EVERY]
+    assert at[0] == block3.CTRL_PM_LO and all(a % 2 == 0 for a in at)
+    assert all(b == a + n + (n & 1) for a, b, n in zip(at, at[1:], sizes))
+    assert block3.ctrl_used(env) <= block3.CTRL_PM_HI - block3.CTRL_PM_LO
+    assert block3.ctrl_size('HX_USB_MONITOR') > 0

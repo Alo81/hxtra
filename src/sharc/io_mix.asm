@@ -15,7 +15,7 @@
 // The mode word: the M4 adds MIX_CODE * 1000 to Path A Out's code while Mixer is On; X_CTRL takes it off into X_ON and hands the
 // rest to CTRL_80 (usb_monitor.asm).
 // tools/patch_usbmon.py appends it after main_send.asm (whose S_I1, G_I0, G_I2, VOL_T and the .equs of both it uses), with its
-// data and code right after main_send.asm's (XM_DM_BASE, XM_PM_BASE).
+// data and code right after main_send.asm's (XM_DM_BASE, XM_PM_BASE), X_CTRL in DDR2 after CTRL_80 (XM_CTRL_BASE).
 .equ MAIN_BUF, 0xc5b4f                  // DM words holding SP4A's (Main), SP4B's (Send) and SP6A's (phones) buffers this block
 .equ PHONES_BUF, 0xc5b51
 .equ MIX_CODE, 16                       // the M4's code: trim + 1000 * (mode + 1 + MIX_CODE * Mixer)
@@ -38,27 +38,6 @@ XM_ROWS
 X_ROWS_END:
 
 .section pm XM_PM_BASE
-X_CTRL:                                 // the Level gain's control function (pid R4, the value at R8): Mixer's bit off the code
-    R2 = GAIN_PID;
-    COMP(R4, R2);
-    IF NE JUMP CTRL_80;
-    I4 = R8;
-    R0 = DM(0, I4);
-    R2 = CODE_MIN;
-    COMP(F0, F2);
-    IF LE JUMP CTRL_80;                 // not ours: as it came
-    R1 = 0;
-    R2 = MIX_MIN;
-    COMP(F0, F2);
-    IF LT JUMP xc_set;
-    R2 = MIX_STEP;
-    F0 = F0 - F2;
-    DM(0, I4) = R0;                     // the code without Mixer's bit, for CTRL_80
-    R1 = 1;
-xc_set:
-    DM(X_ON) = R1;
-    JUMP CTRL_80;
-
 X_SAVE_REGS:                            // SIMD off; R0 and R1 the caller's to keep
     DM(X_SAVE + 0) = R2;
     DM(X_SAVE + 1) = R3;
@@ -245,3 +224,26 @@ x_next:
     IF LT JUMP x_rowloop;
     I0 = DM(X_I0);
     RTS;
+
+// the control function, at XM_CTRL_BASE in DDR2 right after usb_monitor.asm's (tools/block3.py ctrl_place)
+.section pm XM_CTRL_BASE
+X_CTRL:                                 // the Level gain's control function (pid R4, the value at R8): Mixer's bit off the code
+    R2 = GAIN_PID;
+    COMP(R4, R2);
+    IF NE JUMP CTRL_80;
+    I4 = R8;
+    R0 = DM(0, I4);
+    R2 = CODE_MIN;
+    COMP(F0, F2);
+    IF LE JUMP CTRL_80;                 // not ours: as it came
+    R1 = 0;
+    R2 = MIX_MIN;
+    COMP(F0, F2);
+    IF LT JUMP xc_set;
+    R2 = MIX_STEP;
+    F0 = F0 - F2;
+    DM(0, I4) = R0;                     // the code without Mixer's bit, for CTRL_80
+    R1 = 1;
+xc_set:
+    DM(X_ON) = R1;
+    JUMP CTRL_80;

@@ -180,6 +180,47 @@ def test_the_writers_and_the_gain_enter_the_dsp_code(patched):
     assert rows[pu.USB_OUT][4:6] == (0x60a5ed, syms['ENTRY_2AAC']), 'USB out\'s process code (USB 3/4), its control stock'
 
 
+def ddr2_code(blocks, at, n):
+    """The n instructions the LDR blocks load to run from DDR2 at ISA address at (tools/block3.py ddr2_ldr)."""
+    for tag, addr, data in blocks:
+        if tag == 4 and addr == at * 3 // 2:
+            units = b''.join(w.to_bytes(4, 'little') for w in data)
+            return [int.from_bytes(units[6 * k:6 * k + 6], 'little') for k in range(n)]
+    return None
+
+
+@pytest.mark.firmware
+def test_the_control_function_runs_from_ddr2(patched):
+    _, new = patched
+    dm, pm = pu.dsp_place()
+    secs, syms = pa.sasm.assemble(pu.dsp_asm(dm, pm), 'usb_monitor.asm')
+    ctrl, = [s for s in secs if block3.in_ddr2(s)]
+    assert ctrl.addr == syms['CTRL_80'] == block3.ctrl_place('HX_USB_MONITOR') == block3.CTRL_PM_LO
+    assert ddr2_code(ldr_blocks(new), ctrl.addr, len(ctrl.words)) == ctrl.words, 'its code at data words from 3/2 its address'
+    assert not any(t == 5 and a >= 0x200000 for t, a, _ in ldr_blocks(new)), 'no 48-bit block outside internal memory'
+
+
+@pytest.mark.firmware
+def test_the_output_mixer_takes_the_control_function_first(monkeypatch):
+    data = stock_l6ia()
+    monkeypatch.setenv(pu.MIX_FLAG, 'send_l=a_l,b_l')
+    block3.size.cache_clear(), block3.ctrl_size.cache_clear()
+    try:
+        new = pu.patch_dsp(data, **QUIET)
+        dm, pm = pu.dsp_place()
+        secs, syms = pa.sasm.assemble(pu.dsp_asm(dm, pm), 'usb_monitor.asm')
+    finally:
+        monkeypatch.delenv(pu.MIX_FLAG)
+        block3.size.cache_clear(), block3.ctrl_size.cache_clear()
+    blocks = ldr_blocks(new)
+    rows = {b[0]: b for t, a, b in blocks if t == 4 and len(b) == 8}
+    assert rows[pu.GAIN][4:6] == (syms['X_CTRL'], syms['ENTRY_80'])
+    um, xm = sorted((s for s in secs if block3.in_ddr2(s)), key=lambda s: s.addr)
+    assert um.addr == syms['CTRL_80'] and xm.addr == syms['X_CTRL'] == um.addr + len(um.words) + (len(um.words) & 1)
+    for s in (um, xm):
+        assert ddr2_code(blocks, s.addr, len(s.words)) == s.words
+
+
 @pytest.mark.firmware
 def test_only_entry2_changes(patched):
     """Blob 1 cannot change at all (one word of it hangs the unit at boot): the transport needs no other entry."""

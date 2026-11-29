@@ -127,6 +127,71 @@ def place(flag, env=os.environ):
     raise KeyError(flag)
 
 
+# Control code in DDR2. A primitive's control function runs when a parameter changes, never per sample, so its speed hardly matters
+# and it need not take Block 3: the ADSP-21469 runs 48-bit ISA code from DDR2 (bank 0, ISA at normal-word logical addresses
+# 0x200000..0x5fffff; ADSP-214xx HWR rev 1.1, 4-44..4-48 and 4-91) [verified on unit, ddr2-ctrl-test: CTRL_80 at 0x21a000].
+# On the x16 DDR2 instruction L is the three 16-bit units from 3L, least significant first, and data word D the two from 2D, low
+# half first, so the code of an even L loads as the 32-bit data words pack_init_l48 makes, from data word 3L/2 (ddr2_ldr).
+# The room: data words from NAM's DDR2 tables' end (nam_multi.DDR2, the same for every slot count) to Heap 4 (nam_multi.DDR2_END),
+# which nothing in the stock firmware names (patch_amp.HEAP6_MOVED ends below it). A feature's dsp_ctrl_size() is the instructions
+# of its control sections; ctrl_place() packs the features that are on from the bottom of the room up, in FEATURES order, each
+# from an even instruction.
+CTRL_DM_LO = 0x324ce6                   # nam_multi's ddr2_to, checked by tests/test_block3.py
+CTRL_PM_LO = -(-CTRL_DM_LO * 2 // 3) + (-(-CTRL_DM_LO * 2 // 3) & 1)
+CTRL_PM_HI = nam_multi.DDR2_END * 2 // 3 // 2 * 2
+DDR2_ISA = (0x200000, 0x600000)          # the normal-word logical addresses that are 48-bit ISA in DDR2
+
+
+def ddr2_ldr(addr, words):
+    """LDR blocks that load instructions `words` to run from DDR2 at the even ISA address addr."""
+    assert addr % 2 == 0 and CTRL_PM_LO <= addr and addr + len(words) <= CTRL_PM_HI, f'DDR2 code at {addr:#x}'
+    import patch_amp as pa
+    return pa.pack_init_l32(addr * 3 // 2, pa.pack_init_l48(0, words)[3:])
+
+
+def in_ddr2(sec):
+    """Whether an assembled section is code for DDR2."""
+    return sec.kind == 'pm' and DDR2_ISA[0] <= sec.addr < DDR2_ISA[1]
+
+
+def ldr(secs):
+    """LDR blocks for assembled sections: internal code (tag 5) and data (tag 4, or a zero fill), DDR2 code by ddr2_ldr."""
+    import patch_amp as pa
+    out = []
+    for s in secs:
+        if in_ddr2(s):
+            out += ddr2_ldr(s.addr, s.words)
+        else:
+            out += (pa.pack_init_l48 if s.kind == 'pm' else pa.pack_init_l32)(s.addr, s.words)
+    return out
+
+
+@functools.lru_cache(maxsize=None)
+def ctrl_size(flag):
+    """The instructions of the feature's control code in DDR2 (0 for a feature with none there)."""
+    f = getattr(importlib.import_module(dict(FEATURES)[flag]), 'dsp_ctrl_size', None)
+    return f() if f else 0
+
+
+def ctrl_place(flag, env=os.environ):
+    """The ISA address of the feature's DDR2 control code in the build env describes, the feature on whether env has it or not."""
+    env = {**env, flag: '1'}
+    at = CTRL_PM_LO
+    for f, _ in FEATURES:
+        if not env.get(f):
+            continue
+        if f == flag:
+            return at
+        n = ctrl_size(f)
+        at += n + (n & 1)
+    raise KeyError(flag)
+
+
+def ctrl_used(env=os.environ):
+    """The DDR2 control instructions of the features on, each from an even one."""
+    return sum(n + (n & 1) for n in (ctrl_size(f) for f in on(env)))
+
+
 def main():
     for s in SLOTS:
         lo, hi = room(s)

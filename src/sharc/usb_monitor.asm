@@ -5,7 +5,7 @@
 //   the Send jacks' writer 0x2aaa writes silence while USB_MODE is USB_ONLY, so path A on the Send bus reaches only USB 3/4,
 //   and in Send/USB and Main+Snd takes the Volume knob's level first (main_send.asm's SEND_VOL).
 // USB_MODE is the one mode word every output-writer wrapper reads (DECISIONS.md, "Output modes share one mode word").
-// tools/patch_usbmon.py places it in Block 3 (UM_DM_BASE, UM_PM_BASE).
+// tools/patch_usbmon.py places it in Block 3 (UM_DM_BASE, UM_PM_BASE), and its control function in DDR2 (UM_CTRL_BASE).
 .equ PEYEN,   0x200000
 .equ BDCST9,  0x400000
 .equ ORIG_2AAA, 0x8ce36                 // the Send jacks' writer's stock process code (port 6, SPORT4 B)
@@ -49,6 +49,8 @@ s_call:
     I1 = DM(U_I1);
     RTS;
 
+// The control function, at UM_CTRL_BASE: in DDR2 (tools/block3.py ctrl_place), where parameter changes, not samples, run it
+.section pm UM_CTRL_BASE
 CTRL_80:                                // (pid R4, the value at R8, the gain's state R12): a C function
     R2 = GAIN_PID;
     COMP(R4, R2);

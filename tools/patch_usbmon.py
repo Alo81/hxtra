@@ -12,7 +12,9 @@ path A's destination: trim + 1000 * (mode + 1). The app's parameter map hands th
            after it: while it is Main+Snd the Main jacks' writer 0x2aa8 keeps its samples and the phones' writer 0x2aab, which
            runs after the Send writer, adds them into the Send jacks; USB out's writer 0x2aac adds them into USB 3/4.
            With HX_IO_MIX, src/sharc/io_mix.asm after main_send.asm: the Output Mixer, each jack channel a mix of the Main and
-           Send buses (mix_rows() reads HX_IO_MIX), while Global Settings > Ins/Outs > Mixer is On (tools/features/io_mixer.py).
+           Send buses (mix_rows() reads HX_IO_MIX), while Global Settings > Ins/Outs > Mixer is On (tools/features/io_mixer.py);
+           and the Input Mixer: the Input blocks' jack readers, 0x2a94 (Main) and 0x2a97 (Return), entering it, each after the
+           reader it had before (input_chain(): Input Sidechain's wrapper with HX_GATE_SC, which patch_sidechain.py installs first).
 """
 import argparse
 import os
@@ -30,6 +32,8 @@ MAIN, MAIN_PROC = 0x2aa8, 0x8ce33       # the Main jacks' writer and its stock p
 PHONES, PHONES_PROC = 0x2aab, 0x8ce30   # the phones' writer and its stock process code
 USB_OUT, USB_OUT_PROC = 0x2aac, 0x8ce11 # USB out's writer and its stock process code
 GAIN, GAIN_PROC, GAIN_CTRL = 0x80, 0x8d7f5, 0x60f3e2   # the Level gain: process code and control function
+JACK, JACK_PROC = 0x2a94, 0x8cdbb       # the Input block's Main jack reader and its stock process code
+RETURN, RETURN_PROC = 0x2a97, 0x8cdca   # its Return reader
 
 
 MIX_FLAG = 'HX_IO_MIX'
@@ -81,6 +85,9 @@ MIX_STOCK = {'main_l': (1, 0, 0, 0), 'main_r': (0, 1, 0, 0), 'send_l': (0, 0, 1,
              'phones_l': (1, 0, 0, 0), 'phones_r': (0, 1, 0, 0)}
 LEVEL_BASE, STEP_0DB, STEPS = 1000000, 61, 74       # io_mix.asm's level codes: step 0 silence, n > 0 n - 61 dB (-60..+12)
 PHONES_MODE = len(MIX_DESTS) * len(MIX_SOURCES)     # the crosspoint whose step is the phones' mode: 0 Headphones, 1 the knob
+IN_SIDES, IN_SOURCES = ('l', 'r'), ('main_l', 'main_r', 'return_l', 'return_r')     # the Input Mixer's rows and inputs (X_IN)
+IN_FIRST = PHONES_MODE + 1                          # its crosspoints: IN_FIRST + 4 side + input
+INPUT_ON = IN_FIRST + len(IN_SIDES) * len(IN_SOURCES)   # the crosspoint whose step is Input Mixer On (0 or 1)
 
 
 def level_code(dest, src, db):
@@ -91,19 +98,46 @@ def level_code(dest, src, db):
     return LEVEL_BASE + 128 * (MIX_DESTS.index(dest) * len(MIX_SOURCES) + MIX_SOURCES.index(src)) + step
 
 
+def input_code(side, src, db):
+    """The value that sets one Input Mixer level (io_mix.asm xc_in): side 'l' or 'r', src one of IN_SOURCES, db as level_code's."""
+    step = 0 if db is None else int(db) + STEP_0DB
+    if not (db is None or (db == int(db) and 0 < step < STEPS)):
+        raise ValueError(f'a level is None or a whole dB -60..+12, not {db!r}')
+    return LEVEL_BASE + 128 * (IN_FIRST + IN_SIDES.index(side) * len(IN_SOURCES) + IN_SOURCES.index(src)) + step
+
+
+def input_on_code(on):
+    """The value that turns the Input Mixer on or off."""
+    return LEVEL_BASE + 128 * INPUT_ON + int(bool(on))
+
+
 def phones_code(knob):
     """The value that sets the phones' mode: on the knob as Main (True), or their own Headphones level (False)."""
     return LEVEL_BASE + 128 * PHONES_MODE + int(bool(knob))
 
 
-def _mix_text(rows):
-    """io_mix.asm with its rows' records (io_mix.asm, X_ROWS) for rows: every row in use, stock routing where rows has none."""
+def input_chain(env=os.environ):
+    """(Main reader, Return reader): what the Input Mixer's wrappers run first, the process addresses their registry entries had
+    before it. Input Sidechain (HX_GATE_SC, installed by tools/patch_sidechain.py before this) wraps the Main reader to arm its
+    meters; its LDR block comes before this one's, so this one's entry wins and calls Input Sidechain's."""
+    if not env.get('HX_GATE_SC'):
+        return JACK_PROC, RETURN_PROC
+    import patch_sidechain as ps
+    dm, pm = block3.place('HX_GATE_SC', env)
+    _, syms = pa.sasm.assemble(ps.dsp_asm(dm, pm, block3.ctrl_place('HX_GATE_SC', env)), 'gate_sc.asm')
+    return syms['ENTRY_2A94'], RETURN_PROC
+
+
+def _mix_text(rows, chain=(JACK_PROC, RETURN_PROC)):
+    """io_mix.asm with its rows' records (io_mix.asm, X_ROWS) for rows: every row in use, stock routing where rows has none; the
+    Input Mixer's wrappers calling chain (input_chain())."""
     recs = []
     for d in MIX_DESTS:
         buf, ch, kind = MIX_JACKS[d]
         recs.append(f'    .word {buf}, {ch}, 1, {kind}, 0, 0\n'
                     f'    .float {", ".join(repr(float(x)) for x in rows.get(d, MIX_STOCK[d]))}')
-    return open(MIX_ASM).read().replace('XM_ROWS', '\n'.join(recs))
+    text = open(MIX_ASM).read().replace('XM_ROWS', '\n'.join(recs))
+    return text.replace('XI_CHAIN_2A94', f'{chain[0]:#x}').replace('XI_CHAIN_2A97', f'{chain[1]:#x}')
 
 
 def dsp_asm(dm, pm, env=os.environ, ctrl=None):
@@ -123,7 +157,7 @@ def dsp_asm(dm, pm, env=os.environ, ctrl=None):
         return um + '\n' + ms
     secs, _ = pa.sasm.assemble(um + '\n' + ms + STAND_INS.replace('.equ SEND_VOL, 0\n', ''), 'main_send.asm')
     dm_end, pm_end = (max(s.addr + len(s.words) for s in secs if s.kind == k and not block3.in_ddr2(s)) for k in ('dm', 'pm'))
-    xm = _mix_text(rows)
+    xm = _mix_text(rows, input_chain(env))
     for k, v in (('XM_DM_BASE', dm_end), ('XM_PM_BASE', pm_end + (pm_end & 1)), ('XM_CTRL_BASE', ctrl + n_ctrl + (n_ctrl & 1))):
         xm = xm.replace(k, f'{v:#x}')
     return um + '\n' + ms + '\n' + xm
@@ -178,6 +212,9 @@ def patch_dsp(l6ia_bytes, log=print):
     ldr += pa.wrap_primitive(e2, f'{USB_OUT:#x}:{USB_OUT_PROC:#x}', syms['ENTRY_2AAC'])
     ctrl = syms['X_CTRL'] if 'X_CTRL' in syms else syms['CTRL_80']     # with the Output Mixer, its bit comes off first
     ldr += pa.wrap_primitive(e2, f'{GAIN:#x}:{GAIN_PROC:#x}', syms['ENTRY_80'], (GAIN_CTRL, ctrl))
+    if 'ENTRY_2A94' in syms:                # the Input Mixer: its entries replace any earlier wrapper's, which they call
+        ldr += pa.wrap_primitive(e2, f'{JACK:#x}:{JACK_PROC:#x}', syms['ENTRY_2A94'])
+        ldr += pa.wrap_primitive(e2, f'{RETURN:#x}:{RETURN_PROC:#x}', syms['ENTRY_2A97'])
     log(f"[+] Entry 2: the mode word is DM {syms['USB_MODE']:#x}")
     new, _, _ = pa.l6ia.rebuild_archive(l6ia_bytes, {2: pa.l6ia.swap32(pa.inject_sharc_ldr_blocks(e2, ldr))})
     return new

@@ -33,6 +33,11 @@
 .equ P2, 0x3E75FDF0
 .equ P3, 0x3D635847
 .equ ONE, 0x3F800000
+.equ ORIG_2A94, 0x8cdbb                 // the Main jack reader's stock process code, and the Return reader's
+.equ ORIG_2A97, 0x8cdca
+.equ CHAIN_2A94, XI_CHAIN_2A94          // what each reader's registry entry was before: Input SC's wrapper, or the stock code
+.equ CHAIN_2A97, XI_CHAIN_2A97          // (tools/patch_usbmon.py reads it)
+.equ N_IN, 8                            // the Input Mixer's crosspoints: 2 rows of 4 inputs, after N_XP; then its On
 .equ TWO, 0x40000000
 
 .section dm XM_DM_BASE
@@ -49,6 +54,15 @@ X_B:      .space 32                     // bus B: the Send writer's input, ch 0 
 X_ROWS:
 XM_ROWS
 X_ROWS_END:
+// the Input Mixer: the Input block's L and R each a mix of the four inputs {Main L, Main R, Return L, Return R}
+X_INON:   .space 1                      // 1 On: the Input blocks' jack readers give their row, not their input
+X_INRD:   .space 1                      // 1 when this block's four inputs are read: the phones' writer, last in a block, clears it
+X_IST:    .word 2, 0, 0, 5, 0, 0, 0, 1  // the readers' own states: Main L and Main R (channel, crossfade, peak), Return L and R
+X_IN:     .float 1.0, 0.0, 0.0, 0.0     // L's levels {Main L, Main R, Return L, Return R}, linear
+          .float 0.0, 1.0, 0.0, 0.0     // R's
+X_ISAVE:  .space 8
+// the four inputs this block, 16 samples each, are kept in X_A and X_B (64 words): those are free until the output writers,
+// which run after every Input block
 
 .section pm XM_PM_BASE
 X_SAVE_REGS:                            // SIMD off; R0 and R1 the caller's to keep
@@ -113,7 +127,9 @@ xk_l: DM(I4, 1) = R0;
     JUMP X_LOAD_REGS;
 
 X_PH:                                   // from the phones' writer's wrapper after the stock writer, SIMD off, R0 and R1 saved:
-    R0 = DM(X_ON);                      // I0 the instance; S_I1 its input
+    R0 = 0;                             // I0 the instance; S_I1 its input
+    DM(X_INRD) = R0;                    // the end of a block: the Input Mixer reads the inputs again in the next
+    R0 = DM(X_ON);
     R0 = PASS R0;
     IF EQ RTS;
     CALL X_SAVE_REGS;
@@ -237,6 +253,113 @@ x_next:
     I0 = DM(X_I0);
     RTS;
 
+// The Input Mixer. Every Input block reads its inputs with two Main jack readers (0x2a94: I0 its instance, DM(0, I0) the channel,
+// 2 Main L, 5 Main R; the two ADC words merged by a crossfade kept in DM(1..2, I0)) and Return readers (0x2a97: DM(0, I0) 0 L,
+// else R), each writing 16 samples at I2, then routes one of them by its Input select. While Input Mixer is On (X_INON), each
+// reader call runs as stock (CHAIN_2A94 / CHAIN_2A97: Input Sidechain's arm when it is built, else the stock reader), then
+// rewrites its 16 samples with the mix for its side, L for Main L and Return L, R for the others; so whichever input the select
+// routes, the block's L and R are X_IN's rows, and its meters, Level, gate and output follow. The four inputs are read once a
+// block (the first reader call after X_PH), by the stock readers' code with X_IST's own states, so the Main inputs' crossfade
+// moves on once a block, as stock.
+ENTRY_2A94:                             // its stock code sets every register it reads first
+    R0 = DM(X_INON);
+    R0 = PASS R0;
+    IF EQ JUMP CHAIN_2A94;
+    R0 = 0;
+    JUMP xi_mix;
+ENTRY_2A97:
+    R0 = DM(X_INON);
+    R0 = PASS R0;
+    IF EQ JUMP CHAIN_2A97;
+    R0 = 1;
+xi_mix:                                 // R0 0 for a Main reader, 1 for a Return reader
+    DM(X_ISAVE + 0) = MODE1;
+    DM(X_ISAVE + 1) = I0;
+    DM(X_ISAVE + 2) = I2;
+    DM(X_ISAVE + 3) = I4;
+    DM(X_ISAVE + 4) = I5;
+    DM(X_ISAVE + 5) = L4;
+    DM(X_ISAVE + 6) = L5;
+    DM(X_ISAVE + 7) = R0;
+    R0 = PASS R0;
+    IF NE JUMP xi_r;
+    CALL CHAIN_2A94;                    // this instance as stock: its own state moves on, and Input SC arms
+    JUMP xi_read;
+xi_r:
+    CALL CHAIN_2A97;
+xi_read:
+    BIT CLR MODE1 PEYEN | BDCST9;
+    NOP;
+    R0 = DM(X_INRD);
+    R0 = PASS R0;
+    IF NE JUMP xi_rows;                 // read already this block
+    R0 = 1;
+    DM(X_INRD) = R0;
+    I0 = X_IST;
+    I2 = X_A;
+    CALL ORIG_2A94;
+    I0 = X_IST + 3;
+    I2 = X_A + 16;
+    CALL ORIG_2A94;
+    I0 = X_IST + 6;
+    I2 = X_A + 32;
+    CALL ORIG_2A97;
+    I0 = X_IST + 7;
+    I2 = X_A + 48;
+    CALL ORIG_2A97;
+xi_rows:
+    I0 = DM(X_ISAVE + 1);
+    R0 = DM(0, I0);                     // this instance's channel
+    R1 = DM(X_ISAVE + 7);
+    R2 = 4;
+    R3 = 0;                             // L's row, at X_IN; R's at X_IN + 4
+    R1 = PASS R1;
+    IF NE JUMP xi_ret_side;
+    R1 = 3;
+    COMP(R0, R1);                       // Main: 0..2 the first ADC buffer's channels (Main L), 3..5 the second's (Main R)
+    IF GE R3 = R2;
+    JUMP xi_side;
+xi_ret_side:
+    R0 = PASS R0;                       // Return: 0 L, else R
+    IF NE R3 = R2;
+xi_side:
+    R2 = X_IN;
+    R3 = R3 + R2;
+    I4 = R3;
+    L4 = 0;
+    L5 = 0;
+    R8 = DM(I4, 1);
+    R9 = DM(I4, 1);
+    R10 = DM(I4, 1);
+    R11 = DM(I4, 1);
+    I4 = X_A;
+    I5 = DM(X_ISAVE + 2);               // this call's 16 samples
+    LCNTR = BLOCK, DO xi_l UNTIL LCE;
+      R0 = DM(0, I4);
+      F0 = F0 * F8;
+      R1 = DM(16, I4);
+      F1 = F1 * F9;
+      F0 = F0 + F1;
+      R1 = DM(32, I4);
+      F1 = F1 * F10;
+      F0 = F0 + F1;
+      R1 = DM(48, I4);
+      F1 = F1 * F11;
+      F0 = F0 + F1;
+      MODIFY(I4, 1);
+xi_l: DM(I5, 1) = R0;
+    I0 = DM(X_ISAVE + 1);
+    R0 = DM(X_ISAVE + 2);
+    R1 = BLOCK;
+    R0 = R0 + R1;
+    I2 = R0;                            // past its 16 samples, as the stock reader leaves it
+    I4 = DM(X_ISAVE + 3);
+    I5 = DM(X_ISAVE + 4);
+    L4 = DM(X_ISAVE + 5);
+    L5 = DM(X_ISAVE + 6);
+    MODE1 = DM(X_ISAVE + 0);
+    RTS;
+
 // the control function, at XM_CTRL_BASE in DDR2 right after usb_monitor.asm's (tools/block3.py ctrl_place)
 .section pm XM_CTRL_BASE
 X_CTRL:                                 // the Level gain's control function (pid R4, the value at R8): Mixer's bit off the code
@@ -274,7 +397,7 @@ xc_lvl:                                 // F0 the code: 1000000 + 128 * crosspoi
     R0 = LSHIFT R0 BY -7;               // the crosspoint
     R1 = N_XP;
     COMP(R0, R1);
-    IF GT JUMP xc_ret;                  // none of ours
+    IF GT JUMP xc_in;                   // the Input Mixer's, or none
     IF EQ JUMP xc_phm;
     R1 = 3;
     R12 = R0 AND R1;                    // its source
@@ -286,6 +409,7 @@ xc_lvl:                                 // F0 the code: 1000000 + 128 * crosspoi
     R1 = X_ROWS + 6;
     R0 = R0 + R1;
     I4 = R0;
+xc_conv:
     R0 = PASS R8;
     IF EQ JUMP xc_put;                  // step 0: silence (0.0)
     R1 = STEP_0DB;
@@ -316,6 +440,18 @@ xc_lvl:                                 // F0 the code: 1000000 + 128 * crosspoi
     R0 = PASS R2;
 xc_put:
     DM(0, I4) = R0;
+    JUMP xc_ret;
+xc_in:                                  // N_XP + 1 + k: X_IN's level k (L's four, then R's); N_XP + 1 + N_IN: Input Mixer On
+    R1 = N_XP + 1 + N_IN;
+    COMP(R0, R1);
+    IF GT JUMP xc_ret;                  // none of ours
+    IF EQ JUMP xc_inon;
+    R1 = X_IN - N_XP - 1;
+    R0 = R0 + R1;
+    I4 = R0;
+    JUMP xc_conv;
+xc_inon:
+    DM(X_INON) = R8;                    // step 0 Off, 1 On
     JUMP xc_ret;
 xc_phm:
     DM(X_PHM) = R8;

@@ -383,6 +383,22 @@ def wrap_primitive(e2_raw, spec, entry_addr, ctrl=None):
     (spec: "<primitive id>:<its stock process address>") itself; with `ctrl` (its stock control function, our
     entry), also the control function, which passes on what it does not handle itself."""
     pid, orig = (int(x, 0) for x in spec.split(':'))
+    k, ent = registry_entry(e2_raw, pid)
+    if ent[5] != orig:
+        raise SystemExit(f'primitive {pid:#x}: process address {ent[5]:#x}, not {orig:#x}')
+    ent[5] = entry_addr
+    print(f"[+] Entry 2: primitive {pid:#06x} @ {0x200000 + k:#x} now enters {entry_addr:#x}, which calls {orig:#x}")
+    if ctrl:
+        if ent[4] != ctrl[0]:
+            raise SystemExit(f'primitive {pid:#x}: control function {ent[4]:#x}, not {ctrl[0]:#x}')
+        ent[4] = ctrl[1]
+        print(f"[+] Entry 2: its control function is now {ctrl[1]:#x}, which passes the rest to {ctrl[0]:#x}")
+    return pack_init_l32(0x200000 + k, ent)
+
+
+def registry_entry(e2_raw, pid):
+    """(word offset from 0x200000, its 8 words) of a primitive's registry entry in Entry 2: word 4 its control function, 5 its
+    process address."""
     w = struct.unpack('<%dI' % (len(e2_raw) // 4), e2_raw)
     i = 384
     while i + 3 <= len(w):
@@ -393,16 +409,7 @@ def wrap_primitive(e2_raw, spec, entry_addr, ctrl=None):
             for k in range(0, cnt, 8):
                 ent = list(w[i + 3 + k: i + 3 + k + 8])
                 if ent[0] == pid:
-                    if ent[5] != orig:
-                        raise SystemExit(f'primitive {pid:#x}: process address {ent[5]:#x}, not {orig:#x}')
-                    ent[5] = entry_addr
-                    print(f"[+] Entry 2: primitive {pid:#06x} @ {0x200000 + k:#x} now enters {entry_addr:#x}, which calls {orig:#x}")
-                    if ctrl:
-                        if ent[4] != ctrl[0]:
-                            raise SystemExit(f'primitive {pid:#x}: control function {ent[4]:#x}, not {ctrl[0]:#x}')
-                        ent[4] = ctrl[1]
-                        print(f"[+] Entry 2: its control function is now {ctrl[1]:#x}, which passes the rest to {ctrl[0]:#x}")
-                    return pack_init_l32(0x200000 + k, ent)
+                    return k, ent
         i += 3 + {5: ((cnt + 1) & ~1) * 3 // 2, 4: cnt, 3: (cnt + 1) // 2, 6: cnt * 2, 10: cnt, 9: cnt}.get(tag, 0)
     raise SystemExit(f'primitive {pid:#x} is not in the registry')
 

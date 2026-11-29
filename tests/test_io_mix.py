@@ -17,6 +17,8 @@ WRITERS = {'ORIG_2AA8': (0x90100, MAIN), 'ORIG_2AAB': (0x90200, PHONES), 'ORIG_2
 CTRL, USB_OUT, GAIN, SEEN80 = 0x90300, 0x90400, 0x90500, 0x6e00
 MAIN_GAIN, PHONES_GAIN, CODE = 0x6200, 0x6210, 0x5000
 TRIM_SEEN = 0x6e10                        # the stand-in control function notes the value it got
+READERS = {'ORIG_2A94': 0x90700, 'ORIG_2A97': 0x90800, 'CHAIN_2A94': 0x90900, 'CHAIN_2A97': 0x90a00}
+CHAIN_SEEN, RETURN_READS = 0x6e20, 0x6e22     # the stand-in chains' calls (Main, Return), and the stand-in Return reader's
 SAVED = (0, 1, 2, 3, 4, 0x14, 0x15)       # R0..R4, I4, I5: as tests/test_main_send.py
 
 
@@ -58,6 +60,7 @@ def build(spec):
     src = pu.dsp_asm(0xe7a00, 0xe5000, {pu.MIX_FLAG: spec})
     subs = [(k, a) for k, (a, _) in WRITERS.items()] + [('SEND_BUF', SEND_PTR), ('ORIG_CTRL_80', CTRL), ('MAIN_BUF', MAIN_PTR),
                                                          ('PHONES_BUF', PHONES_PTR), ('ORIG_2AAC', USB_OUT), ('ORIG_80', GAIN)]
+    subs += list(READERS.items())
     for k, v in subs:
         src, n = re.subn(r'(\.equ %s,\s*)0x[0-9a-fA-F]+' % k, r'\g<1>%#x' % v, src)
         assert n == 1, k
@@ -77,6 +80,43 @@ def build(spec):
     RTS;
 .section pm {USB_OUT:#x}
     RTS;
+.section pm {READERS['ORIG_2A94']:#x}
+    R5 = DM(0, I0);                         // a Main reader: (channel + 1) / 16 + k / 1024, and a call counted in DM(1, I0)
+    R6 = DM(1, I0);
+    R7 = 1;
+    R6 = R6 + R7;
+    DM(1, I0) = R6;
+    R5 = R5 + R7;
+    JUMP rd_out;
+.section pm {READERS['ORIG_2A97']:#x}
+    R5 = DM(0, I0);                         // a Return reader: (state + 11) / 16 + k / 1024, its calls counted at RETURN_READS
+    R6 = DM({RETURN_READS:#x});
+    R7 = 1;
+    R6 = R6 + R7;
+    DM({RETURN_READS:#x}) = R6;
+    R7 = 11;
+    R5 = R5 + R7;
+rd_out:
+    F5 = FLOAT R5;
+    R7 = 0x3D800000;
+    F5 = F5 * F7;
+    R6 = 0x3A800000;
+    LCNTR = 16, DO rd_l UNTIL LCE;
+      DM(I2, 1) = R5;
+rd_l: F5 = F5 + F6;
+    RTS;
+.section pm {READERS['CHAIN_2A94']:#x}
+    R6 = DM({CHAIN_SEEN:#x});
+    R7 = 1;
+    R6 = R6 + R7;
+    DM({CHAIN_SEEN:#x}) = R6;
+    JUMP {READERS['ORIG_2A94']:#x};
+.section pm {READERS['CHAIN_2A97']:#x}
+    R6 = DM({CHAIN_SEEN + 1:#x});
+    R7 = 1;
+    R6 = R6 + R7;
+    DM({CHAIN_SEEN + 1:#x}) = R6;
+    JUMP {READERS['ORIG_2A97']:#x};
 """
     secs, syms = sasm.assemble(src, 'io_mix_test')
     s = ssim.Sim()
@@ -318,3 +358,113 @@ def test_a_level_code_leaves_the_mode_and_the_mixer_bit():
     send_code(s, syms, 3, 1)
     set_level(s, syms, pu.level_code('main_l', 'a_l', -6))
     assert s.rd(syms['X_ON']) == 1 and s.rd(syms['USB_MODE']) == 3
+
+
+# the Input Mixer
+
+INST = {'main_l': (0x6400, 'ENTRY_2A94', 2), 'main_r': (0x6404, 'ENTRY_2A94', 5),     # each reader instance: its state,
+        'return_l': (0x6408, 'ENTRY_2A97', 0), 'return_r': (0x640c, 'ENTRY_2A97', 1)}  # its entry and its channel
+OUT_IN = {'main_l': 0x6500, 'main_r': 0x6510, 'return_l': 0x6520, 'return_r': 0x6530}
+
+
+def source(name):
+    """What the stand-in reader gives for an input: Main (channel + 1) / 16 + k / 1024, Return (state + 11) / 16 + k / 1024."""
+    ch = INST[name][2]
+    return [((ch + 1) if name.startswith('main') else (ch + 11)) / 16 + k / 1024 for k in range(16)]
+
+
+def readers(dsp):
+    """The Input block's four reader calls, each on its own instance and buffer -> {input: the 16 samples it left}."""
+    s, syms = dsp
+    out = {}
+    for name, (inst, entry, ch) in INST.items():
+        s.wr(inst, ch)
+        s.u[0x10], s.u[0x12] = inst, OUT_IN[name]
+        s.call(syms[entry])
+        assert s.u[0x10] == inst and s.u[0x12] == OUT_IN[name] + 16, 'I0 as it came, I2 past its 16 samples'
+        out[name] = [round(u2f(s.rd(OUT_IN[name] + k)), 6) for k in range(16)]
+    return out
+
+
+def mixed(levels, side):
+    """A side's mix of the four inputs, levels {input: dB or None}."""
+    g = {n: 0.0 if db is None else 10 ** (db / 20) for n, db in levels.items()}
+    return [sum(g.get(n, 0.0) * source(n)[k] for n in INST) for k in range(16)]
+
+
+def test_input_mixer_off_leaves_the_readers_stock():
+    dsp = build('1')
+    s, syms = dsp
+    out = readers(dsp)
+    assert all(out[n] == pytest.approx(source(n), abs=1e-6) for n in INST)
+    assert [s.rd(CHAIN_SEEN), s.rd(CHAIN_SEEN + 1)] == [2, 2], 'each call goes to what the entry had before'
+    assert s.rd(syms['X_IST'] + 1) == 0 and s.rd(RETURN_READS) == 2, 'no reads of its own'
+
+
+def test_input_mixer_on_gives_every_reader_its_sides_mix():
+    dsp = build('1')
+    s, syms = dsp
+    set_level(s, syms, pu.input_on_code(True))
+    out = readers(dsp)                      # the defaults: L Main L, R Main R
+    for n in INST:
+        want = source('main_l') if n in ('main_l', 'return_l') else source('main_r')
+        assert out[n] == pytest.approx(want, abs=1e-6), n
+    assert [s.rd(CHAIN_SEEN), s.rd(CHAIN_SEEN + 1)] == [2, 2], 'each instance still runs as stock first'
+    levels = {'l': {'main_l': 0, 'return_r': -6}, 'r': {'return_l': 0, 'main_r': -12}}
+    for side, row in levels.items():
+        for n in pu.IN_SOURCES:
+            set_level(s, syms, pu.input_code(side, n, row.get(n)))
+    s.wr(syms['X_INRD'], 0)                 # a new block (the phones' writer clears it: test below)
+    out = readers(dsp)
+    for n in INST:
+        side = 'l' if n in ('main_l', 'return_l') else 'r'
+        assert out[n] == pytest.approx(mixed(levels[side], side), rel=2e-3), n
+
+
+def test_the_inputs_are_read_once_a_block_and_again_after_the_phones_writer():
+    dsp = build('1')
+    s, syms = dsp
+    set_level(s, syms, pu.input_on_code(True))
+    readers(dsp)
+    readers(dsp)                            # a second Input block (path B's) in the same block
+    ist = syms['X_IST']
+    assert [s.rd(ist + 1), s.rd(ist + 4)] == [1, 1] and s.rd(RETURN_READS) == 4 + 2, 'its own reads once, past the four stock calls'
+    block(dsp, (AL, AR), (BL, BR))          # the outputs, the phones' writer last
+    assert s.rd(syms['X_INRD']) == 0
+    readers(dsp)
+    assert [s.rd(ist + 1), s.rd(ist + 4)] == [2, 2]
+
+
+def test_input_mixer_off_again_is_stock_again():
+    dsp = build('1')
+    s, syms = dsp
+    set_level(s, syms, pu.input_on_code(True))
+    set_level(s, syms, pu.input_code('l', 'main_l', None))
+    readers(dsp)
+    set_level(s, syms, pu.input_on_code(False))
+    s.wr(syms['X_INRD'], 0)
+    out = readers(dsp)
+    assert all(out[n] == pytest.approx(source(n), abs=1e-6) for n in INST)
+
+
+def test_input_codes_are_their_own():
+    outputs = {pu.level_code(d, x, 0) for d in pu.MIX_DESTS for x in pu.MIX_SOURCES} | {pu.phones_code(True)}
+    inputs = {pu.input_code(side, n, 0) for side in pu.IN_SIDES for n in pu.IN_SOURCES}
+    assert len(inputs) == 8 and not inputs & outputs and pu.input_on_code(True) not in inputs | outputs
+    dsp = build('1')
+    s, syms = dsp
+    before = [s.rd(syms['X_IN'] + k) for k in range(8)]
+    set_level(s, syms, pu.LEVEL_BASE + 128 * (pu.INPUT_ON + 1) + 61)      # past every crosspoint: ignored
+    assert [s.rd(syms['X_IN'] + k) for k in range(8)] == before and s.rd(syms['X_INON']) == 0
+    set_level(s, syms, pu.input_code('r', 'return_r', -6))
+    assert u2f(s.rd(syms['X_IN'] + 7)) == pytest.approx(10 ** (-6 / 20), rel=1e-3)
+
+
+def test_with_input_sidechain_the_main_reader_chains_to_its_wrapper():
+    import block3
+    import patch_sidechain as ps
+    env = {pu.MIX_FLAG: '1', 'HX_GATE_SC': '1', 'HX_USB_MONITOR': '1', 'HX_NAM_SLOTS': '2'}
+    dm, pm = block3.place('HX_GATE_SC', env)
+    _, sc = sasm.assemble(ps.dsp_asm(dm, pm, block3.ctrl_place('HX_GATE_SC', env)), 'gate_sc.asm')
+    assert pu.input_chain(env) == (sc['ENTRY_2A94'], pu.RETURN_PROC)
+    assert pu.input_chain({pu.MIX_FLAG: '1'}) == (pu.JACK_PROC, pu.RETURN_PROC)

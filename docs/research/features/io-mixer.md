@@ -1,12 +1,12 @@
 # I/O mixer
 
-Input, Split and Output mixer blocks, so that the HX Stomp takes all four jack inputs at once, mixes them down to two channels, processes those on separate paths, and sends four channels out to any of the six output channels (Main L/R, Send L/R, phones L/R). The request, with the levels each block would hold, is the user's feature request of 2026-11-28. Built so far: the Output Mixer (`HX_IO_MIX`, below). Status tags as in [conventions.md](../conventions.md).
+Input, Split and Output mixer blocks, so that the HX Stomp takes all four jack inputs at once, mixes them down to two channels, processes those on separate paths, and sends four channels out to any of the six output channels (Main L/R, Send L/R, phones L/R). The request, with the levels each block would hold, is the user's feature request of 2026-11-28. Built so far: the Output Mixer's DSP side (`HX_IO_MIX`, below), its levels settable at run time. Next: its M4 side (a Mixer page, storage, MIDI), then the Input and Split Mixers. Status tags as in [conventions.md](../conventions.md).
 
 ## What limits the design [verified offline unless tagged]
 
 - **No new blocks or app parameters.** Blob 1 (the app graph) cannot change at all ([sharc/usb-routing.md](../sharc/usb-routing.md), "Blob 1 cannot change"), and HX Edit drops models it doesn't know ([HX_EDIT_DROPS_NAM.md](../HX_EDIT_DROPS_NAM.md)). So the mixers can't be new blocks in a preset. Their levels have to come from Global Settings (as Path A Out does), or from a stock block's parameters taken over (as Input SC does on the Noise Gate).
-- **Global Settings IDs are scarce.** Virtual IDs run 0xcc..0xf9 (46). After this branch's `0xe6` (Output Mixer), 19 are left for every future feature. The request's levels number 8 (input) + 4 per path (split) + 24 (output, both paths, phones included) = 40, so one ID per level doesn't fit. Each setting also stores its own value strings, 20 bytes each.
-- **The transport to the DSP is one float.** The M4 reaches the DSP only through app parameters, and the one we can use is USB Input Trim (`usbInGain0_1`), which Path A Out already shares. The Output Mixer adds one more bit to that code (+16 × 1000). A level table needs either more codes on the same float (an index and a level per send, which `X_CTRL` could decode; see "Next steps") or rows built in at build time, as now.
+- **Global Settings IDs are scarce, and stored bits more so.** Virtual IDs run 0xcc..0xf9 (46); after this branch's `0xe6` (Output Mixer), 19 are left. The range can likely grow ("More room for settings" below). The request's levels number 8 (input) + 4 per path (split) + 24 (output) = 40. The Output Mixer alone needs 24 levels × 7 bits = 168 bits of storage.
+- **The transport to the DSP is one float.** The M4 reaches the DSP only through app parameters, and the one we can use is USB Input Trim (`usbInGain0_1`), which Path A Out already shares. The Output Mixer adds one more bit to that code (+16 × 1000), and level codes from 1,000,000 up (below).
 - **DSP room.** The mixer costs 399 words of Block 3. Every DSP feature with the mixer takes 2,088 of the 2,528 words beside 2 NAM slots, leaving 440. Before every feature's control functions moved to DDR2 (`tools/block3.py`, "Control code in DDR2") the same selection needed 2,589 and did not fit.
 
 ## The Output Mixer (`HX_IO_MIX`) [verified offline, ssim: tests/test_io_mix.py; not yet on the unit]
@@ -15,20 +15,19 @@ Input, Split and Output mixer blocks, so that the HX Stomp takes all four jack i
   - **A L, A R:** the Main bus (path A's Output on Main L/R, with USB 1/2's playback in it);
   - **B L, B R:** the Send bus (path B's Output on Send; Send and FX Loop blocks' sends and USB 3/4's playback are in it too).
 
-  A channel with no row stays as the stock writer left it. Off, every jack is stock.
-- **The rows** come from `HX_IO_MIX` at build time (`tools/patch_usbmon.py` `mix_rows`). The text is `dest=src[:dB],src[:dB];...`, with dest one of `main_l main_r send_l send_r phones_l phones_r` and src one of `a_l a_r b_l b_r`. A source with no dB is at 0 dB, a source not named is silent, and levels go up to +12 dB. Two examples:
-  - `HX_IO_MIX='send_l=b_l,a_l:-6;send_r=b_r,a_r:-6'`: the Send jacks carry path B plus path A at -6 dB, and Main is stock.
-  - `HX_IO_MIX=1`: no rows (every jack stock), only the setting.
+  Off, every jack is stock. On, every jack is mixed; until a level arrives, the mix is stock routing (Main and the phones from A, the Send from B).
+- **Merged paths.** With path B merged into A (Output B = 0, or a merge before the Output), the whole processed signal is bus A; set A L/A R on any jacks, e.g. Main, the Send and the phones all at once. `test_merged_paths_reach_every_jack_at_run_time` checks it.
+- **Levels at run time** [verified offline, ssim]. The M4 sends 1,000,000 + 128 × crosspoint + step on USB Input Trim (`tools/patch_usbmon.py` `level_code`). Crosspoint = row × 4 + source, rows in `MIX_DESTS` order (`main_l main_r send_l send_r phones_l phones_r`) and sources in `MIX_SOURCES` order (`a_l a_r b_l b_r`). Step 0 is silence, step n is n − 61 dB (−60..+12, 1 dB steps). `X_CTRL` (DDR2) keeps the level, converting dB by a 2^x series (within 0.1 %), and returns without the gain seeing the code, so the trim and the mode are untouched. Crosspoint 24 is the phones' mode (`phones_code`; see the Volume knob).
+- **First levels at build time.** `HX_IO_MIX` (`tools/patch_usbmon.py` `mix_rows`): `1` for stock routing, or rows `dest=src[:dB],src[:dB];...`, as before; a jack not named keeps stock routing. Kept for tests and test images; the unit's own levels come from the M4.
 - **How.** The Main writer's (`0x2aa8`) and the Send writer's (`0x2aaa`) wrappers keep their 16-sample inputs (buses A and B). The phones' writer `0x2aab` runs last in a block ([sharc/usb-routing.md](../sharc/usb-routing.md), "Which writer is which"). After its ch 1, its wrapper rewrites the jack words of each row in use: FIX by 31, stride 2, clipped as the stock writers clip. The code is `src/sharc/io_mix.asm`, after `main_send.asm`; its hooks are `//MIX` lines in `usb_monitor.asm` and `main_send.asm`, live only with `HX_IO_MIX`, so a build without it is byte-for-byte as before.
 - **Channels.** Main's ch 1 is Main L and the Send's ch 0 is Send L [verified on unit]. The phones' ch 0 is taken as L [hypothesis].
-- **The Volume knob.**
-  - Bus A reaches the writers past Main's Level gains, so it already carries Main's level.
-  - On the Main jacks, B is scaled by Main's level (`VOL_T`, as `main_send.asm` finds it). So the knob turns the whole Main mix, as it turns stock Main with Volume Knob Controls = Main+HP.
-  - On the Send jacks, B is as it comes (the knob is not on the stock Send), and A carries Main's level, as Main+Snd does.
-  - On the phones, both get the phones' level, and A has Main's level taken out (phones / Main, at most 1). A phones row is used only in a block where the phones' level was found, that is, where the Level gain that ran last before a phones writer wrote that writer's input (root members 132 and 133 run right before the writers 134 and 135). Otherwise the phones stay stock, so a wrong guess can't put full level into headphones.
+- **The Volume knob turns every jack** (the user's ask, 2026-11-29).
+  - Bus A reaches the writers past Main's Level gains, so it already carries Main's level. B is scaled by Main's level (`VOL_T`, as `main_send.asm` finds it) on Main and on the Send.
+  - The phones, in mode 0 (the default), take the phones' level: both sources get it, A with Main's level taken out (phones / Main, at most 1). A phones row is used only in a block where the phones' level was found (the Level gain that ran last before a phones writer wrote its input; root members 132 and 133 run right before the writers 134 and 135). Otherwise the phones stay stock, so a wrong guess can't put full level into headphones. In mode 1 the phones take Main's level, as Main does.
+  - **What this means with the stock Volume Knob Controls** [hypothesis, from blob 1's map: [sharc/usb-routing.md](../sharc/usb-routing.md), "The Volume knob in the app"]. The knob always sets the phones' level, and Main's too with Main+HP. So with the mixer, Main+HP puts the knob on every jack (Main, Send and phones together), and Phones puts it on the phones alone (Main and the Send fixed). The existing setting already is the choice the user asked for (D), with no new value. Phones mode 1 only matters with Volume Knob Controls on Phones, where it takes the knob off the phones too: probably useless, a candidate for removal.
   - Each level change ramps over the block.
 - **Switching it.** The setting is `tools/features/io_mixer.py`: virtual ID `0xe6`, container 114 bits 0..1, in Ins/Outs after Path A Out (ORDER 101). It needs `HX_USB_MONITOR`. `src/m4/usb_monitor.s` sends trim + 1000 × (mode + 1 + 16 × Mixer). A turn of either setting sends again, and `X_CTRL` (DDR2) takes the bit off into `X_ON` before `CTRL_80` takes the mode.
-- **Cost.** 399 words of Block 3 (USB monitoring 468 → 867 with it), plus 18 instructions in DDR2. A block with every row in use runs about 6 × 16 × 22 ≈ 2,100 instructions, about 1.5 % of the SHARC's 150,000-cycle block at 450 MHz, plus four 16-sample copies [hypothesis: estimated, not measured].
+- **Cost.** 399 words of Block 3 (USB monitoring 468 → 867 with it), plus 80 instructions in DDR2 (the level decoder). A block with every row in use runs about 6 × 16 × 22 ≈ 2,100 instructions, about 1.5 % of the SHARC's 150,000-cycle block at 450 MHz, plus four 16-sample copies [hypothesis: estimated, not measured].
 - **Not covered.** USB to the computer stays stock: USB 1/2 is Main before the mix, USB 3/4 the Send bus. Output B must be on Send for path B to reach bus B on its own; with Output B = 0 path B merges into A. The Path A Out modes still act on the buses first: with Send/USB, path A is on bus B.
 
 ## The Input block [verified offline: Blob 0 composite `0x600000`, model 845, its member wiring; reading of the primitives with `visa_dis.py`]
@@ -56,13 +55,80 @@ Input, Split and Output mixer blocks, so that the HX Stomp takes all four jack i
 
 - Path B gets its audio from the split (Y 257, crossover 258, ...) at the split's position, and `splitToLower` must be 1 ([m4/split-routing.md](../m4/split-routing.md)). A 2 × 2 matrix per path at the split is a wrap of the split model's primitive, not found yet. If input B is its own Input block (above), the Input Mixer covers this instead.
 
+## The Mixer's M4 side: design and implementation plan [hypothesis: not built]
+
+What the user asked for (2026-11-29): levels set on the unit, not at build time; a Mixer page, global first; a shortcut to it; −∞ and −60..+12 dB in 1 dB steps; every level adjustable by MIDI, through settings; the knob on every output, its choice in the stock Volume Knob Controls.
+
+### Storage
+
+- 24 levels of 74 steps (7 bits each) = 168 bits, plus Output Mixer On (2 bits, `0xe6`).
+- **Plan: the levels as virtual settings, 7 bits each, in containers of their own.** A virtual setting gets the engine's storage, save, reset and repaint for free, and is reachable from MIDI and the page alike by its ID. Today's containers have about 188 free bits (bits 0..23 of 105..116 less what's used), with 115 and 116 whole. That is room for the 168 bits only by splitting the mixer over most containers. Better first: more containers, below.
+- **Defaults:** stock routing (A L → Main L and phones L, B L → Send L, and the R side alike, at 0 dB; everything else −∞). So a first boot with the mixer On sounds like stock.
+
+### More room for settings (the user's ask: research ways to expand the list) [verified offline unless tagged]
+
+1. **More virtual IDs.**
+   - Every ID above `0xcb` up to `0x17d` gets −3 from `GET_VALUE`, the limits getter, the class function and the long label, and nothing from the step ([m4/settings.md](../m4/settings.md), "Settings stores"). The menu's page tables hold halfword IDs, with `0x17e` for an empty slot, and the engine's table entries are 2-byte IDs too.
+   - The 0xf9 cap has no recorded reason. It looks like a Thumb convenience: `cmp r0, #0xf9` fits an 8-bit immediate, while `0x17d` doesn't, so it needs a `movw` and a register compare.
+   - So the range can likely grow to `0xcc..0x17d`, 178 IDs instead of 46.
+   - **To do:**
+     - Widen `setting_ids.VIRTUAL_IDS` and replace the `cmp #imm` range checks in `virtual_settings.s` and `patch_menu.py` (lines 390 and 886: `VIRT_FIRST`, `VIRT_LAST`).
+     - Emulate every stock settings function on `0xfa..0x17d` (`test_virtual_settings.py` already checks 0xfa and 0x17d for −3).
+     - Look for byte-wide ID stores: the event's setting ID at +8 (`0x28dd25d8`), the repaint `0x28dceb30(view, ID)`, the Globals file's msgpack (virtual IDs never reach it, as their values live in containers).
+     - **Then on the unit:** a setting on `0x150`, turned, saved, power-cycled.
+     - [hypothesis] HX Edit: it reads Globals by the stores' IDs, so it shouldn't see these at all.
+2. **More containers.**
+   - The main store's other empty-label IDs all have stock reads or writes (`setting_ids.py free`: 21, 28, 85..93, 100), so they're not free.
+   - The 11 IDs HXtra used and then retired (29, 63, 74, 78, 101, 102, 104, 120, 126, 128, 132; `setting_ids.IDS`) are int records that the Globals file saves and no stock code reads. But the boot-time bulk loop re-applies IDs 1..0x88 through the stock setter, unlike 105..116, so their stock limits may clamp a bit field.
+   - **To do:** emulate the bulk loop and the setter on a 32-bit field in ID 63, then check it on the unit. 74 is already known to keep a value set through a power-cycle and a stock boot.
+   - If they hold, they add 11 × 32 = 352 bits: enough for the mixer, and the Input Mixer's 8 levels plus 4 gates' Threshold and Decay.
+3. **Containers' bits 24..31.**
+   - The "bits 0..23" convention leaves 96 bits unused.
+   - [hypothesis] The Globals file saves the record as an int, so all 32 bits survive. Check that `virtual_problems` and the msgpack writer (`0x28de90f0`, values by type) keep a value ≥ 2^24 exact. Ints should be fine; floats wouldn't be.
+4. **Not one setting per value** (fallback). The page could pack several levels into one virtual ID's 32 bits, but then MIDI and the menu would have to edit a part of a setting. Keep it as a fallback only.
+
+### The Mixer page
+
+- **Where:** a new Global Settings category "Mixer", or Ins/Outs pages past Path A Out. The menu machinery already serves virtual settings on any category's pages (3 slots a page, `tools/patch_menu.py`).
+  - **Option 1, the stock settings list.** 24 levels make 8 pages of 3 knobs, e.g. "Main L ← A L". It needs no new UI code at all, and every level gets the stock knob feel, click-to-default, save and repaint. Cost: page counts and labels only.
+  - **Option 2, a grid page** (later): one screen with 6 jack columns and 4 source rows, the knobs picking a jack and a source. It's nicer to look at, but means own paint code, as the tuner's settings view has ([tuner-page.md](tuner-page.md)).
+  - **Recommend Option 1 first:** it works with HX Edit's absence of support, MIDI and storage at once.
+- **Sending a level:** on each change of a mixer setting (`um_changed` already sees a change by ID), `usb_monitor.s` sends `level_code` for that crosspoint on USB Input Trim. Then it sends Path A Out's normal code again (trim + mode + Mixer), so the app's last value is a real trim. Otherwise a preset load could re-send a level code where a trim belongs [hypothesis: whether the app re-sends the last value on a preset load is not known for this parameter]. On boot, and on a preset load, all 24 levels go down again, 24 sends of the same function `um_send` uses. They're spaced if the app queue needs it [hypothesis].
+- **Shortcut:**
+  - Long press already gives each footswitch a Hold function (`long_press.fs1..fs5`).
+  - Add "Mixer" to its list: a hold opens the Global Settings view on the Mixer page. Needs the view's open-at-category call, found from the stock HOME → Global Settings path ([m4/footswitches.md](../m4/footswitches.md)).
+  - Alternative: a key combination, e.g. holding VIEW+ACTION.
+
+### MIDI
+
+- Stock MIDI receive (`0x28d9b89c`) keeps CC 0..3, 32 and 49..81 for global functions and sends every other CC to the controller lookup `0x28dde408` ([m4/footswitches.md](../m4/footswitches.md)).
+- **Plan:** a chain on the receive before `0x28dde408`. When the CC is in the Mixer's range, it sets that level's virtual setting (`hxtra_setting_set`, so the page, the store and the DSP follow) and stops there.
+- **The range is a setting:** Mixer CC = Off / a first CC. The 24 levels take that CC and the 23 after it, e.g. CC 82..105, past the globals and the long press's 20..24.
+- **Value mapping:** CC value v → step round(v × 73 / 127): v 0 is −∞, and v 127 is +12 dB.
+- **The channel:** the stock MIDI Base Channel setting.
+- **The phones' mode and Mixer On** take two more CCs after the 24.
+
+### The Volume knob (D)
+
+- Already covered by the stock Volume Knob Controls: Main+HP puts the knob on every jack with the mixer, and Phones keeps it on the phones (above). No new value needed. Check on the unit.
+- If a third choice is wanted, "Main+Snd+HP" vs "Main+HP" without the Send, it would be a mixer setting, not a stock value. A stock value is an app parameter (`masterVolSelect`) whose select node has only two inputs.
+
+### Implementation order
+
+1. Virtual IDs to `0x17d` (engine, menu, tests), and the container research above.
+2. 24 level settings and the Mixer category (Option 1), `level_code` sends in `usb_monitor.s`, re-sends on boot and on preset load. Tests in `m4emu`, as `tests/test_usb_monitor.py` does.
+3. MIDI CC hook.
+4. Long-press "Mixer".
+5. Unit tests (with the user): `HXtra_io_mix_2.hxf`'s checks below, then a build with the page.
+6. Per-preset levels research: a hidden preset field, or the Input/Output blocks' own parameters taken over, as Input SC does on the Noise Gate.
+
 ## Next steps
 
-1. **On the unit:** `HXtra_io_mix_2.hxf` (every feature, 2 NAM slots, rows `main_l=a_r;main_r=a_l;send_l=a_l:-6,b_l;send_r=a_r:-6,b_r;phones_l=b_l;phones_r=b_r`). Check:
+1. **On the unit (with the user):** `HXtra_io_mix_2.hxf`, built at 575d445 (every feature, 2 NAM slots, rows `main_l=a_r;main_r=a_l;send_l=a_l:-6,b_l;send_r=a_r:-6,b_r;phones_l=b_l;phones_r=b_r`). It predates the run-time levels; the routing checks hold. Check:
    - the Main L/R swap;
-   - path A at -6 dB on the Send jacks with path B (Output B = Send) at 0 dB;
-   - the phones carrying only path B, following the knob;
+   - path A at −6 dB on the Send jacks with path B (Output B = Send) at 0 dB;
+   - the phones carrying only path B, following the knob (and confirm the phones' ch 0 is Left);
    - Output Mixer Off giving stock;
    - the Volume knob in both Volume Knob Controls settings.
-2. **Rows set on the unit.** Codes above 4096 on USB Input Trim could each carry a row index and a level (`X_CTRL` early-returns, as stock does for other pids). The M4 then needs a page that sends them: a custom Mixer page with its own storage (one virtual container holds 6 levels of 4 bits), not one Global Setting per level.
+2. **The M4 side**, in the order above.
 3. **The Input Mixer**, as above, after a unit check of which Input composites run.

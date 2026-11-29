@@ -44,7 +44,13 @@ IDS = (   # (ID, the '<feature>.<key>' using it or None, what is known: its stoc
 
 
 VIRTUAL_IDS = range(0xcc, 0x17e)    # every stock settings function returns -3 or does nothing for these; 0x17e is an empty page slot
-CONTAINERS = range(105, 117)        # the main-store records whose bits hold the virtual settings' values
+CONTAINERS = (*range(105, 117), 63, 74, 78, 101, 120, 132)    # the main-store records whose bits hold the virtual settings' values
+# A retired int ID (IDS) holds whatever an earlier build or the stock limits left in it, so a container of those has a guard: a field
+# that must hold its value, else the engine reads the container as unset (every default) and its first store writes the guard too.
+# The bulk loop at 0x28de9e5c writes these IDs back through the stock setter, which passes the value through unclamped
+# (docs/research/features/io-mixer.md, "More containers"). [hypothesis] the Globals file load keeps all 24 bits: check on the unit.
+GUARD_BIT, GUARD_BITS, GUARD_VALUE = 21, 3, 5     # bits 21..23 = 0b101: no retired ID's earlier value has them
+GUARDED = (63, 74, 78, 101, 120, 132)
 
 VIRTUAL = (   # (virtual ID, container ID, first bit, bits, the '<feature>.<key>' using it or None, notes)
     # a container per feature, bits 0..23 only; a two-value setting takes 2 bits and a longer one 4, so either can grow
@@ -95,7 +101,9 @@ def virtual_problems(entries=VIRTUAL):
         if vid not in VIRTUAL_IDS:
             out.append(f'{vid:#x} is not a virtual ID ({VIRTUAL_IDS.start:#x}..{VIRTUAL_IDS.stop - 1:#x})')
         if cid not in CONTAINERS:
-            out.append(f'{vid:#x}: {cid} is not a container ({CONTAINERS.start}..{CONTAINERS.stop - 1})')
+            out.append(f'{vid:#x}: {cid} is not a container (105..116, or a guarded one: {", ".join(map(str, GUARDED))})')
+        if cid in GUARDED and bit + bits > GUARD_BIT and bit < GUARD_BIT + GUARD_BITS:
+            out.append(f'{vid:#x}: bits {bit}..{bit + bits - 1} of {cid} are over its guard (bits {GUARD_BIT}..{GUARD_BIT + GUARD_BITS - 1})')
         if not (bits >= 1 and bit >= 0 and bit + bits <= 32):
             out.append(f'{vid:#x}: bits {bit}..{bit + bits - 1} are not in a 32-bit record')
         for b in range(bit, bit + bits):

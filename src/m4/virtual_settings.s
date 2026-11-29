@@ -1,5 +1,6 @@
 @ virtual_settings.s - the Global Settings IDs HXtra serves itself (tools/setting_ids.py VIRTUAL, 0xcc..0x17d): each value is a bit
-@ field of the main-store record of a dead float ID 105..116, which the stock Globals file saves with the other 136 records.
+@ field of the main-store record of a dead float ID 105..116 or a guarded retired int ID (setting_ids.GUARDED), which the stock
+@ Globals file saves with the other 136 records.
 @ tools/patch_menu.py owns GET_VALUE, the limits getter, the class function and the long-label function for virt_get, virt_limits,
 @ virt_class and virt_label, and its HXtra turn and click caves enter virt_turn and virt_click. Features store through virt_set
 @ (hxtra.inc's hxtra_setting_set), as the stock setter refuses these IDs.
@@ -244,16 +245,20 @@ mask:                               @ r0 entry -> r0 its field's mask, in place
     lsls r0, r2
     bx lr
 
-value:                              @ r0 entry -> r0 its value: the default while the container is no int (unset) or the field is above max
-    push {r4, r5, r6, lr}
+value:                              @ r0 entry -> r0 its value: the default while the container is unset (no int, or a guard broken)
+    push {r4, r5, r6, lr}           @ or the field is above max
     mov r4, r0
     bl record
     mov r5, r0
-    mov r0, r4
-    bl mask
     ldrb r1, [r5, #8]
     cmp r1, #INT
     bne 1f
+    ldrb r0, [r4, #2]
+    ldr r1, [r5, #12]
+    bl intact
+    cbz r0, 1f
+    mov r0, r4
+    bl mask
     ldr r1, [r5, #12]
     ands r0, r1
     ldrb r1, [r4, #3]
@@ -298,11 +303,15 @@ store:                              @ r0 entry, r1 value: its field set in the c
     mov r6, r0
     ldrb r1, [r6, #8]
     cmp r1, #INT
-    beq 1f
+    bne 1f
     ldrb r0, [r4, #2]
-    bl defaults
+    ldr r1, [r6, #12]
+    bl intact
+    cbz r0, 1f
+    ldr r0, [r6, #12]
     b 2f
-1:  ldr r0, [r6, #12]
+1:  ldrb r0, [r4, #2]               @ unset: every field's default, and the guards'
+    bl defaults
 2:  push {r0}
     mov r0, r4
     bl mask
@@ -321,6 +330,35 @@ store:                              @ r0 entry, r1 value: its field set in the c
     ldr r0, =STORE_LOCK
     ldr r3, =MUTEX_UNLOCK
     blx r3
+    pop {r4, r5, r6, pc}
+
+intact:                             @ r0 container, r1 its int value -> r0 1 when each of its guards holds its value, else 0
+    push {r4, r5, r6, lr}
+    adr.w r2, table
+    movs r3, #VIRT_COUNT
+1:  ldrh r4, [r2]
+    movw r5, #GUARD_ID
+    cmp r4, r5
+    bne 2f
+    ldrb r4, [r2, #2]
+    cmp r4, r0
+    bne 2f
+    ldrb r4, [r2, #3]
+    lsr.w r5, r1, r4
+    ldrb r4, [r2, #4]
+    movs r6, #1
+    lsls r6, r4
+    subs r6, #1
+    ands r5, r6
+    ldrb r4, [r2, #6]
+    cmp r5, r4
+    bne 3f
+2:  adds r2, #ENTRY
+    subs r3, #1
+    bne 1b
+    movs r0, #1
+    pop {r4, r5, r6, pc}
+3:  movs r0, #0
     pop {r4, r5, r6, pc}
 
 defaults:                           @ r0 container -> r0 every field's default in place: an unset container's starting value

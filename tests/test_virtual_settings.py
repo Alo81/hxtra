@@ -32,6 +32,10 @@ DIR = Setting('dir', b'Demo\nDirection', (b'Normal', b'Reverse'))
 WIDE = Setting('wide', b'Demo\nWide', tuple(b'%d' % i for i in range(200)), default=7)
 VIRT = [(0xcc, POS), (0xcd, DIR), (0xce, WIDE)]
 PACKING = {0xcc: (105, 0, 3), 0xcd: (105, 3, 1), 0xce: (116, 24, 8)}
+LEVEL = Setting('lvl', b'Demo\nLevel', tuple(b'%d' % i for i in range(74)), default=61)
+GUARDED_VIRT = VIRT + [(0xcf, LEVEL), (0xd0, DIR)]
+GUARDED_PACKING = {**PACKING, 0xcf: (74, 0, 7), 0xd0: (74, 7, 1)}
+GUARD = setting_ids.GUARD_VALUE << setting_ids.GUARD_BIT
 
 
 def record(cid):
@@ -59,6 +63,20 @@ def test_virtual_problems_finds_each_mistake():
     assert any('bit 3 of 106' in s for s in problems)
     assert any('0xcf is listed twice' in s for s in problems)
     assert setting_ids.virtual_problems([(0xcc, 105, 0, 32, 'a', ''), (0xf9, 116, 31, 1, None, '')]) == []
+
+
+def test_virtual_problems_keeps_fields_off_a_guard():
+    g = setting_ids.GUARD_BIT
+    assert any('over its guard' in s for s in setting_ids.virtual_problems([(0xcc, 74, g - 1, 2, 'a', '')]))
+    assert any('over its guard' in s for s in setting_ids.virtual_problems([(0xcc, 132, g + 2, 4, 'a', '')]))
+    assert setting_ids.virtual_problems([(0xcc, 74, 0, g, 'a', ''), (0xcd, 74, g + 3, 8, 'b', ''), (0xce, 105, g, 3, 'c', '')]) == []
+
+
+def test_virtual_inc_lists_one_guard_a_guarded_container():
+    inc = pm.virtual_inc(VIRT + [(0xcf, LEVEL), (0xd0, LEVEL)], {**PACKING, 0xcf: (74, 0, 7), 0xd0: (74, 7, 7)},
+                         {'get': 0, 'limits': 0, 'label': 0})
+    assert '.equ VIRT_COUNT, 6\n' in inc and inc.count('    .hword GUARD_ID\n    .byte 74, 21, 3, 5, 5, 0\n') == 1
+    assert 'GUARD_ID' not in pm.virtual_inc(VIRT, PACKING, {'get': 0, 'limits': 0, 'label': 0}).split('.macro')[1]
 
 
 def test_packing_and_by_name_take_virtual_lines():
@@ -106,8 +124,8 @@ def assemble(virt=VIRT, packing=PACKING, stocks=None):
 class Engine:
     """virtual_settings.s in unicorn: fake container records, a step that adds the delta, and the stock exits as stubs."""
 
-    def __init__(self, m4emu):
-        code, self.sym = assemble()
+    def __init__(self, m4emu, virt=VIRT, packing=PACKING):
+        code, self.sym = assemble(virt, packing)
         self.m = m = m4emu.M4(code, CODE)
         for cid in (105, 116):
             self.set(cid, 3, FLOAT_ONE)
@@ -265,6 +283,28 @@ def test_a_store_into_an_unset_container_starts_from_every_default(m4emu):
     e = Engine(m4emu)
     e.m.call(e.va('virt_click'), VIEW, 1, TABLE, 0)  # Direction's reset writes the container; Position must stay 2
     assert e.container(105) == (2, 2)
+
+
+@pytest.mark.parametrize('kind, word', [(2, 100), (2, 1), (2, 0), (1, 1), (2, 3 << 21 | 10), (2, 0xffffffff)])
+def test_a_guarded_container_with_an_earlier_value_reads_every_default(m4emu, kind, word):
+    # what the retired IDs hold on units: their stock limits values, or a long-press or BPM value of an earlier build
+    e = Engine(m4emu, GUARDED_VIRT, GUARDED_PACKING)
+    e.set(74, kind, word)
+    assert e.get(0xcf) == (0, (2, 61)) and e.get(0xd0) == (0, (2, 0))
+    assert e.m.call(e.va('virt_set'), 0xd0, 1) == 0
+    assert e.container(74) == (2, GUARD | 1 << 7 | 61), 'the first store writes the guard and every default'
+    assert e.get(0xcf)[1] == (2, 61) and e.get(0xd0)[1] == (2, 1)
+
+
+def test_a_guarded_container_with_its_guard_reads_its_fields(m4emu):
+    e = Engine(m4emu, GUARDED_VIRT, GUARDED_PACKING)
+    e.set(74, 2, GUARD | 1 << 7 | 12)
+    assert e.get(0xcf)[1] == (2, 12) and e.get(0xd0)[1] == (2, 1)
+    e.m.call(e.va('virt_set'), 0xcf, 73)
+    assert e.container(74) == (2, GUARD | 1 << 7 | 73)
+    e.set(74, 2, GUARD | 74)                # above the level's max: its default, as any field
+    assert e.get(0xcf)[1] == (2, 61)
+    assert e.get(0xcc)[1] == (2, 2), 'an unguarded container is as before'
 
 
 def test_set_stores_a_field_clamps_to_max_and_refuses_other_ids(m4emu):

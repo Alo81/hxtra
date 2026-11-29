@@ -61,6 +61,16 @@ back:
 
 
 @CLANG
+def test_an_adr_in_a_false_if_is_left_out_and_one_in_a_true_if_is_checked(tmp_path, monkeypatch):
+    src = module(tmp_path, 'f:\n.if 0\n    adr r1, near\n.endif\n    bx lr\nnear:\n    .space 4\n')
+    code, symbols = m4asm.assemble_module(src)
+    assert code == plain(src, monkeypatch) and set(symbols) == {'f', 'near'}
+    src = module(tmp_path, f'f:\n.if 1\n    adr r1, far\n.endif\n    bx lr\n.space {0x1008 - 6}\nfar:\n    .space 4\n', 'n.s')
+    with pytest.raises(SystemExit, match="the adr to far"):
+        m4asm.assemble_module(src)
+
+
+@CLANG
 def test_an_adr_in_a_macro_is_refused(tmp_path):
     src = module(tmp_path, '.macro M\n    adr r0, x\n.endm\nx:\n    M\n')
     with pytest.raises(SystemExit, match='inside a .macro'):

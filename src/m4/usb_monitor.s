@@ -20,6 +20,16 @@
 .equ MIX_CODE, 16                   @ + MIX_CODE to mode + 1 while Output Mixer is On (src/sharc/io_mix.asm takes it off)
 .equ OUTPUT_A, 9                    @ path A's Output block's grid position
 .equ MAIN, 1
+.if IO_MIX
+.equ LEVEL_FIRST, SETTING_OUTPUT_MIXER_MAIN_L_A_L     @ the 24 Output Mixer levels (tools/features/output_mixer.py), consecutive IDs
+.equ N_LEVELS, 24
+.equ LEVEL_MAX, SETTING_OUTPUT_MIXER_MAIN_L_A_L_MAX
+.equ LEVEL_BASE, 1000000            @ patch_usbmon.LEVEL_BASE
+.equ FLOAT, 3                       @ a float {type, value}, as a stored trim comes
+.if SETTING_OUTPUT_MIXER_PHONES_R_B_R - LEVEL_FIRST != N_LEVELS - 1
+.error "the Output Mixer levels' IDs are not consecutive"
+.endif
+.endif
 .equ SEND, 6
 
 .thumb_func
@@ -120,12 +130,26 @@ um_mode_trim:
     mov r3, sp
     ldr r6, =PARAM_SEND
     blx r6
+.if IO_MIX
+    ldr r2, [sp, #8]
+    bl um_levels                    @ after the mode: the trim's last word stays the mode code, which the gain takes
+.endif
 um_mode_done:
     add sp, #20
     pop {r4-r7, pc}
 
 .thumb_func
 um_changed:                         @ after the Global Settings slot repaint CHANGED(view, ID): a turn of this setting
+.if IO_MIX
+    sub.w r2, r1, #LEVEL_FIRST      @ or of an Output Mixer level: forget the mode code sent, so um_apply sends it all again
+    cmp r2, #N_LEVELS - 1
+    bhi 1f
+    adr r2, um_sent
+    movs r3, #0xff
+    strb r3, [r2, #1]
+    b um_apply
+1:
+.endif
     cmp r1, #SETTING_USB_MONITOR_PATH_A
 .if IO_MIX
     it ne
@@ -188,6 +212,43 @@ um_code:                            @ -> r0 the mode code less 1: the setting, +
     addne r0, r4, #MIX_CODE
     moveq r0, r4
     pop {r4, pc}
+
+um_levels:                          @ (r4 the parameter context, r5 the app's instance, r2 the trim's handle): each Output Mixer level
+    push {r4-r8, lr}                @ to the DSP as its level code, LEVEL_BASE + 128 * crosspoint + step (io_mix.asm xc_lvl)
+    sub sp, #8                      @ the value {type, value} at sp
+    mov r6, r2
+    movs r7, #0                     @ the crosspoint: the setting's place after LEVEL_FIRST, in patch_usbmon's row order
+um_levels_next:
+    add.w r0, r7, #LEVEL_FIRST
+    movs r1, #LEVEL_MAX
+    adr r2, um_defaults
+    ldrb r2, [r2, r7]
+    bl hxtra_setting_get
+    ldr r1, =LEVEL_BASE
+    add.w r1, r1, r7, lsl #7
+    add r0, r1
+    vmov s0, r0
+    vcvt.f32.s32 s0, s0
+    vstr s0, [sp, #4]
+    movs r0, #FLOAT
+    strb r0, [sp]
+    mov r0, r4
+    mov r1, r5
+    mov r2, r6
+    mov r3, sp
+    ldr r12, =PARAM_SEND
+    blx r12
+    adds r7, #1
+    cmp r7, #N_LEVELS
+    blo um_levels_next
+    add sp, #8
+    pop {r4-r8, pc}
+
+um_defaults:                        @ each level's default, as hxtra_setting_get takes it
+.irp k, MAIN_L_A_L, MAIN_L_A_R, MAIN_L_B_L, MAIN_L_B_R, MAIN_R_A_L, MAIN_R_A_R, MAIN_R_B_L, MAIN_R_B_R, SEND_L_A_L, SEND_L_A_R, SEND_L_B_L, SEND_L_B_R, SEND_R_A_L, SEND_R_A_R, SEND_R_B_L, SEND_R_B_R, PHONES_L_A_L, PHONES_L_A_R, PHONES_L_B_L, PHONES_L_B_R, PHONES_R_A_L, PHONES_R_A_R, PHONES_R_B_L, PHONES_R_B_R
+    .byte SETTING_OUTPUT_MIXER_\k\()_DEFAULT
+.endr
+.p2align 1
 .else
 .set um_code, um_setting            @ no Output Mixer: the code is the setting, and the module is as before it
 .endif

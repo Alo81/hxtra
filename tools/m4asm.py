@@ -108,6 +108,8 @@ def adr_target(code, at):
 
 def check_adr(code, symbols, adrs, src):
     for n, label, addend, no in adrs:
+        if f'{MARK}{n}' not in symbols:
+            continue                                # in a false .if: never assembled
         at, want = symbols[f'{MARK}{n}'], symbols.get(label)
         if want is None:
             continue                                # an .equ or another section: clang refuses or relocates those itself

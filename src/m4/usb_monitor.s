@@ -1,8 +1,9 @@
 @ usb_monitor.s - Path A Out: where path A's Output block goes. Send/USB and USB Only send it to the Send bus instead of Main L/R:
 @ the Send jacks and USB 3/4 to the computer, so a DAW can monitor the processed sound while Main and the phones play only what it
-@ sends back on USB 1/2. USB Only also silences the Send jacks: the setting rides to the DSP inside USB Input Trim, sent after each
+@ sends back on USB 1/2. USB Only also silences the Send jacks: the setting rides to the DSP inside USB Input Trim, sent with each
 @ send of path A's destination as trim + 1000 * (mode + 1), which the DSP splits again (src/sharc/usb_monitor.asm, its mode word;
-@ tools/patch_usbmon.py). Main+Snd keeps path A on Main; the DSP adds Main into the Send jacks (src/sharc/main_send.asm). The swap happens where the destination goes to the DSP, so every preset follows the setting.
+@ tools/patch_usbmon.py): before the destination for Send/USB, USB Only and Main+Snd, after it for Main L/R, so the Send never
+@ plays path A in the mode it is leaving. Main+Snd keeps path A on Main; the DSP adds Main into the Send jacks (src/sharc/main_send.asm). The swap happens where the destination goes to the DSP, so every preset follows the setting.
 .syntax unified
 .thumb
 .include "hxtra.inc"
@@ -11,6 +12,7 @@
 .equ PARAM_FIND, 0x28df35a1         @ (ctx, instance, name's Entry 3 string, &handle): an app parameter's handle, < 0 when it has none
 .equ PARAM_SEND, 0x28df35e9         @ (ctx, instance, handle, &{u8 type, u32 value}): an app parameter to the DSP
 .equ GET_VALUE, 0x28e1f845          @ (ID, &{type, value}): a Global Setting, < 0 when it has none
+.equ APP_CHECK, 0x28dffeb9          @ (ctx, app, &u8 index): < 0 unless app is one of the engine's, 0x28df5760's first check
 .equ TRIM_NAME, 4209                @ usbInGain0_1, USB Input Trim: a float the DSP's Level gains [99] and [105] take as it comes
 .equ TRIM_ID, 0x99                  @ its Global Setting, USB In 1/2 Trim (an I/O setting): GET_VALUE gives what the stock last sent
 .equ CODE_STEP, 1000                @ trim + CODE_STEP * (mode + 1): above any trim, as usb_monitor.asm splits it
@@ -34,6 +36,14 @@ um_send:                            @ owns 0x28df5760(ctx, app, path, value), wh
 um_send_note:
     adr r1, um_sent
     strb r7, [r1]
+    bl um_setting                   @ Send/USB, USB Only, Main+Snd: the mode goes first, so the Send never plays path A in the
+    cbz r0, um_send_call            @ mode before it (a burst at full level, #226); Main L/R: after the destination, for the same
+    bl um_app_ok                    @ reason the other way round. Only for an app the stock send takes: its own first check
+    cmp r0, #0
+    blt um_send_call
+    mov r0, r4
+    mov r1, r5
+    bl um_mode
 um_send_call:
     mov r0, r4
     mov r1, r5
@@ -44,12 +54,26 @@ um_send_call:
     cmp r0, #0
     blt um_send_done                @ the stock send gave up before reading the app: so does the mode
     mov r7, r0                      @ the stock send's result
+    bl um_setting
+    cbnz r0, um_send_ret            @ sent before the destination
     mov r0, r4
     mov r1, r5
     bl um_mode
+um_send_ret:
     mov r0, r7
 um_send_done:
     pop {r4-r8, pc}
+
+um_app_ok:                          @ -> r0 >= 0 when the app (r5) is one of the engine's (ctx r4), as 0x28df5760 checks first
+    push {r3, lr}
+    sub sp, #8
+    mov r0, r4
+    mov r1, r5
+    mov r2, sp                      @ the app's index, unused
+    ldr r3, =APP_CHECK
+    blx r3
+    add sp, #8
+    pop {r3, pc}
 
 um_mode:                            @ (ctx, app): the setting to the DSP inside USB Input Trim
     push {r4-r7, lr}

@@ -27,13 +27,14 @@ SEND, SEND_PROC = 0x2aaa, 0x8ce36       # the Send jacks' writer and its stock p
 MAIN, MAIN_PROC = 0x2aa8, 0x8ce33       # the Main jacks' writer and its stock process code
 PHONES, PHONES_PROC = 0x2aab, 0x8ce30   # the phones' writer and its stock process code
 USB_OUT, USB_OUT_PROC = 0x2aac, 0x8ce11 # USB out's writer and its stock process code
-GAIN, GAIN_PROC, GAIN_CTRL = 0x80, 0x8d7f5, 0x60f3e2   # the Level gain: process code (unchanged) and control function
+GAIN, GAIN_PROC, GAIN_CTRL = 0x80, 0x8d7f5, 0x60f3e2   # the Level gain: process code and control function
 
 
 def dsp_asm(dm, pm):
     """usb_monitor.asm with its data at dm and its code at pm, main_send.asm's right after each (USB_MODE stays the first word)."""
     um = open(ASM).read().replace('UM_DM_BASE', f'{dm:#x}').replace('UM_PM_BASE', f'{pm:#x}')
-    secs, _ = pa.sasm.assemble(um, 'usb_monitor.asm')
+    # usb_monitor.asm calls main_send.asm's SEND_VOL; sized alone, a stand-in target (a CALL is one instruction wherever it goes)
+    secs, _ = pa.sasm.assemble(um + '\n.equ SEND_VOL, 0\n', 'usb_monitor.asm')
     n_dm, n_pm = (sum(len(s.words) for s in secs if s.kind == k) for k in ('dm', 'pm'))
     main_pm = pm + n_pm + (n_pm & 1)    # from an even instruction, as each Block 3 feature starts
     return um + '\n' + open(MAIN_ASM).read().replace('SM_DM_BASE', f'{dm + n_dm:#x}').replace('SM_PM_BASE', f'{main_pm:#x}')
@@ -74,7 +75,7 @@ def patch_dsp(l6ia_bytes, log=print):
     ldr += pa.wrap_primitive(e2, f'{MAIN:#x}:{MAIN_PROC:#x}', syms['ENTRY_2AA8'])
     ldr += pa.wrap_primitive(e2, f'{PHONES:#x}:{PHONES_PROC:#x}', syms['ENTRY_2AAB'])
     ldr += pa.wrap_primitive(e2, f'{USB_OUT:#x}:{USB_OUT_PROC:#x}', syms['ENTRY_2AAC'])
-    ldr += pa.wrap_primitive(e2, f'{GAIN:#x}:{GAIN_PROC:#x}', GAIN_PROC, (GAIN_CTRL, syms['CTRL_80']))
+    ldr += pa.wrap_primitive(e2, f'{GAIN:#x}:{GAIN_PROC:#x}', syms['ENTRY_80'], (GAIN_CTRL, syms['CTRL_80']))
     log(f"[+] Entry 2: the mode word is DM {syms['USB_MODE']:#x}")
     new, _, _ = pa.l6ia.rebuild_archive(l6ia_bytes, {2: pa.l6ia.swap32(pa.inject_sharc_ldr_blocks(e2, ldr))})
     return new

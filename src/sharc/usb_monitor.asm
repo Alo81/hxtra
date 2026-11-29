@@ -2,7 +2,8 @@
 //   the Level gain 0x80's control function takes the mode from USB Input Trim (usbInGain0_1, pid 1 of the app's [99] and [105]):
 //   the M4 sends trim + 1000 * (mode + 1) (src/m4/usb_monitor.s), so a value above CODE_MIN is the mode, kept in USB_MODE (0..3),
 //   and the trim, handed on to the stock function; every other value and pid goes to the stock function as it came;
-//   the Send jacks' writer 0x2aaa writes silence while USB_MODE is USB_ONLY, so path A on the Send bus reaches only USB 3/4.
+//   the Send jacks' writer 0x2aaa writes silence while USB_MODE is USB_ONLY, so path A on the Send bus reaches only USB 3/4,
+//   and in Send/USB and Main+Snd takes the Volume knob's level first (main_send.asm's SEND_VOL).
 // USB_MODE is the one mode word every output-writer wrapper reads (DECISIONS.md, "Output modes share one mode word").
 // tools/patch_usbmon.py places it in Block 3 (UM_DM_BASE, UM_PM_BASE).
 .equ PEYEN,   0x200000
@@ -32,6 +33,7 @@ ENTRY_2AAA:                             // the Send jacks' writer: I0 its instan
     NOP;
     DM(U_SAVE + 1) = R0;
     DM(U_SAVE + 2) = R1;
+    CALL SEND_VOL;                      // main_send.asm: the Volume knob's level in Send/USB and Main+Snd (issue #226)
     R0 = DM(USB_MODE);
     R1 = USB_ONLY;
     COMP(R0, R1);

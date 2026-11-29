@@ -202,7 +202,6 @@ How it was tested: the USB Monitor build (image `997d079e…`, boot usb-monitor-
   - **Open:** in post-send-6's take, USB 7/8 to the computer was digital zero for the whole take, stock steps included. Its `0x2aac` wrapper changes ch 4 and 5. post-send-5 (ch 5 only) had the Return on 7/8. A take on plain `next` would rule the probe in or out.
 - So **a USB-only output = Path A on Send, with the `0x2aaa` (SP4B) writer's ch 0 and 1 instances writing silence.** USB 3/4 (`0x2aac` ch 2, 3) still carries the Send bus.
 
-
 ## Blob 1 cannot change [verified on unit, 2026-11-16]
 
 A new app parameter for the output mode needed blob 1 (HelixStomp_App) to grow. Every image that changed blob 1 froze at boot (RAM runs `usb-monitor-7*`, all with the same M4 and DSP code):
@@ -230,6 +229,24 @@ So blob 1's contents are checked, not only its size: no feature may edit it.
 - Members 98 and 104 (slots 99 and 105), not overridden, are `0x80`, the Level gain (registry row `0x200298`, control `0x60f3e2`, process `0x8d7f5`), init (1, 0), (2, 0).
 - The list's most common types: `0x600004` ×16, `0x60000b` ×8, `0x600008` ×7, `0x2391` ×7, `0x2aac` ×6, `0x80` ×6.
 - **Where USB playback is mixed** [verified offline, 2026-11-20: the root member list's buffers traced from member 85 to 135]: USB 1/2's playback (`0x2a9b` ch 1 and 0, members 97 and 103) goes through the trims (98 and 104) and is added into Main after Global EQ (`0x2391`, 100 and 105), before Main's Level gains (118 and 122): those gains act on it as on the guitar (whether VOLUME drives them: masterVolume below [hypothesis]). USB 3/4's playback (`0x2a9b` ch 2 and 3, members 108 and 113) is added to the Send signal read from the bus (85 and 86, two `0x2618`, read mono buses 0 and 1; 111 and 116 add) with no gain and goes out the Send writer (127 and 128). USB out to the computer (89..92) is written before either is added.
+
+## The Volume knob in the app [verified offline, 2026-11-28: blob 1's parameter map and blob 0's root list, `visa_dis.py`]
+
+- `masterVolume` (slot 46, float 0..1) goes through an op `0x3` node, then straight to [133] and [134] pid 1, and through an op `0x2b` select keyed by `masterVolSelect` (slot 55, by two op `0x43` tests) to [119] and [123] pid 1 and [85] pid 2. The select's unconnected constants are `{0.0, 0.0}`: with Volume Knob Controls on Phones, Main's gains get 0 dB.
+- [119], [123], [133], [134] (root members 118, 122, 132, 133) are all Level gains `0x80`, so pid 1 is in dB and never near USB monitoring's code values (above 500). Init: Main's 0 dB, the phones' −12 dB (`0xc1400000`).
+- **The Level gain `0x80`'s state** (process `0x8d7f5`, disassembled): `DM(0, I0)` is its target as a linear gain, which its control function sets; `PM(0, I8)` is the gain it applies now. Each sample the output is input × g, then g = a·g + (1 − a)·target, a = `0x3f7f62b7` (≈ 0.9976, a time constant of some 420 samples). It reads `I1` and writes `I2`, 16 samples.
+- The jack writers in the app's root list, in run order: Main `0x2aa8` members 125 (ch 0) and 126 (ch 1); Send `0x2aaa` 127 (ch 0), 128 (ch 1); the phones `0x2aab` 134 (ch 0), 135 (ch 1). The channel is each one's init pid 1. Main's gain [123] (member 122) is the last `0x80` before member 125, and member 124 (`0x84`) works on the same buffer in place, so Main ch 0's writer reads the buffer that gain wrote. The order agrees with post-send-6's call order on the unit; the app's graph is fixed (blob 1 cannot change), so it holds for every preset.
+- Each jack writer's process code (`0x8ce30`, `0x8ce33`, `0x8ce36`: phones, Main, Send) loads its port's buffer (`[0xc5b51]`, `[0xc5b4f]`, `[0xc5b50]`), adds 1 for ch ≠ 0 and **overwrites** 16 words, stride 2, with FIX(CLIP(x, `0x3f7ffffe`)) by 31. It reads 17 input words and leaves `I0` as it came.
+- USB & Send Routing uses this for #226 ([features/usb-monitor.md](../features/usb-monitor.md)).
+
+## #227: Main+Snd silent on the Send jacks [verified on unit, 2026-11-28]
+
+Reported on v1.2.1 (RAM run, setup-page build with every DSP feature beside 2 NAM slots, MD5 `93969635…`), reproduced on the unit, and gone with the #226 change ([features/usb-monitor.md](../features/usb-monitor.md): the mode sent before the destination, the Send's own gain). Which part of that change fixed it is not pinned down. What was ruled out offline first:
+
+- The M4 sends the mode on a turn: `0x28e03c68` → the output setter `0x28e0a2fc` → `0x28e002a8` → the owned `0x28df5760` have no "value unchanged" exit, so Main L/R → Main+Snd (destination 1 both times) is sent, and the stock send returns ≥ 0, so the mode follows.
+- The DSP side matches the stock code: the writers' order, channels and Send buffer above; that build's Block 3 placements and LDR blocks don't overlap; each wrapped registry row points at USB monitoring's code.
+- Ruled out: `0x28dfa2f4`, which runs after every destination send, sets app + `0xaac` = `0x400` when path A's or path B's destination is 6 (Send). Its only reader, `0x28dfac18` (called once, from `0x28e121de`), greys out Send/Return/FX Loop blocks whose jacks are taken in the model browser; nothing reaches the DSP.
+- Ruled out: no app parameter (`mute`, `muteOutput`, `outputGain.*`, the `disable*` flags) writes the Send writers' members.
 
 ## Open
 

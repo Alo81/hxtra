@@ -23,6 +23,7 @@ GET_VALUE = 0x28e1f844
 STOCK = 0x28e70000                          # stands in for the moved prologue of 0x28df5760
 ENGINE, SET_OUTPUT = 0x28d92a98, 0x28e03c68
 PARAM_FIND, PARAM_SEND = 0x28df35a0, 0x28df35e8
+APP_CHECK = 0x28dffeb8                      # 0x28df5760's own first check of the app
 TRIM_NAME, TRIM_ID, TRIM_TYPE = 4209, 0x99, 1       # usbInGain0_1, USB In 1/2 Trim, a stand-in for its store's type
 IO_FIRST, IO_LAST = 0x96, 0xa4              # the I/O settings, which GET_VALUE reads from the I/O store
 IO_STORE, IO_RECORD = 0x2845e98c, 0x2c      # their records: the type byte at +4, the value at +8, the app parameter's handle at +0x1c
@@ -50,7 +51,9 @@ class Monitor:
         self.m = m4emu.M4(code, MOD)
         self.value, self.trim = None, -12.5
         self.m.stub(GET_VALUE, self.get_value)
-        self.m.stub(STOCK, lambda m: m.reg('r0', 0x55))
+        self.events, self.app_ok = [], True
+        self.m.stub(STOCK, self.stock)
+        self.m.stub(APP_CHECK, self.check)
         self.m.stub(ENGINE, lambda m: m.reg('r0', 0x2844adcc))
         self.m.stub(SET_OUTPUT)
         self.has_param, self.modes = True, []
@@ -59,6 +62,14 @@ class Monitor:
         self.m.map(DATA, 0x4000)
         self.m.u32(CTX + 0xc, PCTX - 4)
         self.m.u32(APP + 0xac8, INST)
+
+    def stock(self, m):
+        self.events.append('destination')
+        m.reg('r0', 0x55)
+
+    def check(self, m):
+        assert (m.reg('r0'), m.reg('r1')) == (CTX, APP), "the stock send's own check, of its ctx and app"
+        m.reg('r0', 0 if self.app_ok else -3)
 
     def find(self, m):
         assert (m.reg('r0'), m.reg('r1'), m.reg('r2')) == (PCTX, INST, TRIM_NAME), 'USB Input Trim, usbInGain0_1'
@@ -71,6 +82,7 @@ class Monitor:
         kind, value = struct.unpack('<Bxxxf', m.read(m.reg('r3'), 8))
         code = round(value / 1000)
         self.modes.append((kind, code - 1, value - 1000 * code))
+        self.events.append('mode')
 
     @property
     def trim(self):
@@ -167,12 +179,32 @@ def test_path_b_sends_no_mode(mon, path, dest):
     assert mon.modes == []
 
 
-def test_no_mode_when_the_stock_send_fails(mon):
+@pytest.mark.parametrize('value, order', [(None, ['destination', 'mode']), (0, ['destination', 'mode']),
+                                          (SEND_USB, ['mode', 'destination']), (USB_ONLY, ['mode', 'destination']),
+                                          (MAIN_SEND, ['mode', 'destination'])])
+def test_the_mode_goes_first_unless_it_is_main_l_r(mon, value, order):
+    """Into Send/USB, USB Only or Main+Snd the DSP has the mode before path A reaches the Send; back to Main L/R path A has left
+    the Send before the mode changes: the Send never plays path A in the other mode (a burst at full level on the unit, #226)."""
+    mon.value = value
+    mon.send(CTX, APP, 0, MAIN)
+    assert mon.events == order and len(mon.modes) == 1
+
+
+def test_no_mode_for_an_app_the_stock_send_refuses(mon):
     mon.value = USB_ONLY
+    mon.app_ok = False
     mon.m.stub(STOCK, lambda m: m.reg('r0', -3))
     mon.m.reg('r12', STOCK | 1)
     assert mon.m.call(MOD + mon.sym['um_send'], CTX, APP, 0, MAIN) == (-3) & 0xffffffff
-    assert mon.modes == [] and not mon.m.calls(PARAM_FIND), 'the app is not read when the stock send gave up'
+    assert mon.modes == [] and not mon.m.calls(PARAM_FIND), "the app is not read when the stock send's own check fails"
+
+
+def test_no_mode_after_a_failed_send_to_main_l_r(mon):
+    mon.value = 0
+    mon.m.stub(STOCK, lambda m: m.reg('r0', -3))
+    mon.m.reg('r12', STOCK | 1)
+    assert mon.m.call(MOD + mon.sym['um_send'], CTX, APP, 0, MAIN) == (-3) & 0xffffffff
+    assert mon.modes == [], 'the stock send gave up: so does the mode'
 
 
 def test_no_mode_without_the_trim_parameter(mon):

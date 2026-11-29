@@ -84,10 +84,10 @@ def write(s, syms):
     return [s.rd(COPY + k) for k in range(16)], s.u[0x11]
 
 
-@pytest.mark.parametrize('mode', [0, 1, 3])
-def test_other_modes_write_the_send_jacks(mode):
+def test_main_l_r_writes_the_send_jacks_as_they_come():
+    """Send/USB and Main+Snd take the Send words to the Volume knob's level first: tests/test_main_send.py."""
     s, syms = dsp()
-    ctrl(s, syms, 1, code(mode, 0.0))
+    ctrl(s, syms, 1, code(0, 0.0))
     samples, i1 = write(s, syms)
     assert samples == list(range(1, 17)) and i1 == SRC
 
@@ -97,7 +97,7 @@ def test_usb_only_writes_silence_to_the_send_jacks():
     ctrl(s, syms, 1, code(2, 0.0))
     samples, i1 = write(s, syms)
     assert samples == [0] * 16 and i1 == SRC, 'silence, and I1 back as it came'
-    ctrl(s, syms, 1, code(1, 0.0))
+    ctrl(s, syms, 1, code(0, 0.0))
     assert write(s, syms)[0] == list(range(1, 17)), 'back to stock'
 
 
@@ -174,7 +174,7 @@ def test_the_writers_and_the_gain_enter_the_dsp_code(patched):
     _, syms = pa.sasm.assemble(pu.dsp_asm(dm, pm), 'usb_monitor.asm')
     rows = {b[0]: b for t, a, b in ldr_blocks(new) if t == 4 and len(b) == 8}
     assert rows[pu.SEND][4:6] == (0x60a5ed, syms['ENTRY_2AAA']), 'the writer\'s process code, its control function stock'
-    assert rows[pu.GAIN][4:6] == (syms['CTRL_80'], pu.GAIN_PROC), 'the gain\'s control function, its process code stock'
+    assert rows[pu.GAIN][4:6] == (syms['CTRL_80'], syms['ENTRY_80']), 'the gain\'s control function and process code (Volume)'
     assert rows[pu.MAIN][4:6] == (0x60a5ed, syms['ENTRY_2AA8']), 'the Main writer\'s process code (Main+Snd), its control stock'
     assert rows[pu.PHONES][4:6] == (0x60a5ed, syms['ENTRY_2AAB']), 'the phones writer\'s process code, its control stock'
     assert rows[pu.USB_OUT][4:6] == (0x60a5ed, syms['ENTRY_2AAC']), 'USB out\'s process code (USB 3/4), its control stock'

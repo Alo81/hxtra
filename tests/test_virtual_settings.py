@@ -587,3 +587,25 @@ def test_stock_reserves_a_class_for_ids_above_0xf9(m4emu):
         m.write(DST, b'\xee')
         r0 = m.call(0x28e20250, pid, DST)
         assert (r0, m.read(DST, 1)) == ((0xfffffffd, b'\xee') if pid <= 0xf9 else (0, b'\0')), hex(pid)
+
+
+def test_a_press_at_the_default_toggles_where_the_setting_says(m4emu):
+    # a mixer level: a press away from its default resets it; at its default it goes to its other value (0 dB <-> Off)
+    import dataclasses
+    e = Engine(m4emu, [(0xcc, dataclasses.replace(POS, press=4)), (0xcd, DIR), (0xce, WIDE)])
+    click = lambda slot: e.m.call(e.va('virt_click'), VIEW, slot, TABLE, 0)
+    e.set(105, 2, 1)
+    click(0)
+    assert e.container(105) == (2, 2), 'away from the default: the default'
+    click(0)
+    assert e.container(105) == (2, 4), 'at the default: where a press goes'
+    click(0)
+    assert e.container(105) == (2, 2)
+    click(1)
+    assert e.container(105) == (2, 2), 'a setting with no press value: a reset, as before (Direction stays 0)'
+
+
+def test_every_mixer_level_toggles_0db_and_off():
+    from features import input_mixer, output_mixer
+    levels = [s for s in output_mixer.SETTINGS + input_mixer.SETTINGS if s.values == output_mixer.VALUES]
+    assert len(levels) == 32 and all({s.default, s.press} == {0, output_mixer.STEP_0DB} for s in levels)

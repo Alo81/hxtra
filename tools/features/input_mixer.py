@@ -7,7 +7,7 @@ src/sharc/io_mix.asm wraps the jack readers (tools/patch_usbmon.py); src/m4/usb_
 (patch_usbmon.input_code, input_on_code) with the Output Mixer's, on each send of path A's destination and again on a turn.
 Built with HX_IO_MIX, from a checkout only (WEB False). docs/research/features/io-mixer.md, "Input Mixer"."""
 from features import Setting
-from features.output_mixer import STEP_0DB, VALUES
+from features.output_mixer import STEP_0DB, level
 
 FLAG = 'HX_IO_MIX'
 WEB = False
@@ -19,7 +19,7 @@ SOURCES = (('main_l', b'Main L'), ('main_r', b'Main R'), ('return_l', b'Return L
 STOCK = {'l': 'main_l', 'r': 'main_r'}
 
 SETTINGS = (Setting('on', b'Mixer\nInput', (b'Off', b'On')),) + tuple(
-    Setting(f'{side}_{src}', head + b'\n' + tail, VALUES, default=STEP_0DB if STOCK[side] == src else 0)
+    level(f'{side}_{src}', head + b'\n' + tail, STEP_0DB if STOCK[side] == src else 0)
     for side, head in SIDES for src, tail in SOURCES)
 
 

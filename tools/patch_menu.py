@@ -901,6 +901,10 @@ def virtual_inc(virt, packing, stocks):
     for cid in guards:              # a guarded container's guard: an entry no ID finds, whose default the container must hold
         g = setting_ids.GUARD_VALUE
         lines += [f'    .hword GUARD_ID', f'    .byte {cid}, {setting_ids.GUARD_BIT}, {setting_ids.GUARD_BITS}, {g}, {g}, 0']
+    lines += ['.endm', '.macro VIRT_PRESS']     # {ID, where a press at its default goes}: a press toggles
+    presses = [(vid, s.press) for vid, s in virt if s.press is not None]
+    lines += [f'    .hword {vid:#x}\n    .byte {alt}, 0' for vid, alt in presses]
+    lines.insert(lines.index('.macro VIRT_TABLE'), f'.equ PRESS_COUNT, {len(presses)}')
     lines += ['.endm', '.macro VIRT_LABELS']
     lines += ['    .byte ' + ', '.join(str(b) for b in s.label.ljust(VIRTUAL_LABEL_LEN, b'\0')) for _, s in virt]
     lines.append('.endm')
@@ -916,6 +920,8 @@ def add_virtual(p, virt, packing):
         cid, bit, bits = packing[vid]
         if s.max >= 1 << bits:
             raise SystemExit(f'patch-menu: virtual setting {vid:#x}: {bits} bits cannot hold its {s.max + 1} values')
+        if s.press is not None and not (0 <= s.press <= s.max and s.press != s.default):
+            raise SystemExit(f'patch-menu: virtual setting {vid:#x}: a press goes to {s.press}, not a value other than its default')
         if len(s.label) >= VIRTUAL_LABEL_LEN:
             raise SystemExit(f'patch-menu: virtual setting {vid:#x}: its label is longer than {VIRTUAL_LABEL_LEN - 1} bytes')
     problems = setting_ids.virtual_problems([(vid, *packing[vid], 'x', '') for vid, _ in virt])

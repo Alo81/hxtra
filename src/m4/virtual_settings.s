@@ -189,7 +189,13 @@ virt_click:                         @ the HXtra click, from its cave: r0 view, r
     bl find
     cbz r0, 1f
     mov r6, r0
-    ldrb r1, [r0, #6]
+    bl value
+    ldrb r1, [r6, #6]               @ back to the default; or, already there, where a press goes (VIRT_PRESS), when it has one
+    cmp r0, r1
+    bne 2f
+    ldrh r0, [r6]
+    bl press_to
+2:  mov r0, r6
     bl store
     ldr r0, [sp, #16]               @ the view: CHANGED(view, ID) as a turn calls it, so what hooks a change (usb_monitor.s
     ldrh r1, [r6]                   @ um_changed) hears a reset too; the page repaint after CLICK_DONE follows
@@ -219,6 +225,21 @@ virt_set:                           @ (r0 ID, r1 value) -> r0 0, or -3 for an ID
     pop {r4, pc}
 1:  mvn r0, #2
     pop {r4, pc}
+
+press_to:                           @ r0 ID, r1 its default -> r1 where a press at the default goes: its VIRT_PRESS value, or r1
+.if PRESS_COUNT
+    adr.w r2, presses
+    movs r3, #PRESS_COUNT
+1:  ldrh.w r12, [r2]
+    cmp r12, r0
+    beq 2f
+    adds r2, #4
+    subs r3, #1
+    bne 1b
+    bx lr
+2:  ldrb r1, [r2, #2]
+.endif
+    bx lr
 
 find:                               @ r0 ID -> r0 its table entry, or 0
     adr.w r1, table
@@ -389,5 +410,8 @@ defaults:                           @ r0 container -> r0 every field's default i
 .p2align 2
 table:
     VIRT_TABLE
+.p2align 2
+presses:
+    VIRT_PRESS
 labels:
     VIRT_LABELS

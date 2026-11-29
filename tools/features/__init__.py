@@ -58,6 +58,7 @@ class Setting:
     label: bytes            # b'Section\nName', at most 8 characters before the newline and 9 after it, as the stock labels
     values: tuple           # the value strings, value 0 first; at most 19 bytes each
     default: int = 0        # what a reset sets; an unset ID reads 0
+    press: int = None       # a knob press at the default goes here (a toggle, e.g. a level's 0 dB <-> Off); None: the default
 
     @property
     def max(self):

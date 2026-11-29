@@ -63,8 +63,8 @@ def test_room_ends_at_an_even_instruction():
 
 
 def test_costs_are_whole_instruction_pairs():
-    assert {f: block3.cost(f) for f in EVERY} == {'HX_CLICK': 213, 'HX_FX_GATE': 291, 'HX_GR': 780, 'HX_USB_MONITOR': 468,
-                                                        'HX_GATE_SC': 324}
+    assert {f: block3.cost(f) for f in EVERY} == {'HX_CLICK': 213, 'HX_FX_GATE': 174, 'HX_GR': 585, 'HX_USB_MONITOR': 468,
+                                                        'HX_GATE_SC': 249}
     for f in EVERY:
         n_dm, n_pm = block3.size(f)
         assert block3.cost(f) % 3 == 0 and block3.cost(f) >= n_dm + n_pm * 3 // 2
@@ -96,10 +96,10 @@ def test_features_pack_down_from_the_top_in_order():
 
 
 def test_a_feature_keeps_its_place_whatever_comes_after_it():
-    # the Metronome's kernel and the gate where #105 put them: under NAM's cold code, beside three slots
+    # the Metronome's kernel and the gate under NAM's cold code, beside three slots (#105; the gate's control code in DDR2)
     env = env_of(['HX_CLICK', 'HX_FX_GATE'], 3)
-    assert block3.place('HX_CLICK', env)[1] == 0xe5386 and block3.place('HX_FX_GATE', env) == (0xe7c26, 0xe52ee)
-    assert block3.place('HX_FX_GATE', env | {'HX_GR': '1', block3.VAR: '2'}) == (0xe7c26, 0xe52ee)
+    assert block3.place('HX_CLICK', env)[1] == 0xe5386 and block3.place('HX_FX_GATE', env) == (0xe7c9b, 0xe533c)
+    assert block3.place('HX_FX_GATE', env | {'HX_GR': '1', block3.VAR: '2'}) == (0xe7c9b, 0xe533c)
 
 
 def test_slots_unset_is_the_most_that_fit():
@@ -113,7 +113,7 @@ def test_slots_set_is_checked():
     assert block3.slots(env_of(EVERY, 0)) == 0
     with pytest.raises(SystemExit, match='HX_NAM_SLOTS is one of 3, 2, 1, 0'):
         block3.slots({block3.VAR: '4'})
-    with pytest.raises(SystemExit, match='HX_GR take 780 words of Block 3; 3 NAM slots leave 512'):
+    with pytest.raises(SystemExit, match='HX_GR take 585 words of Block 3; 3 NAM slots leave 512'):
         block3.slots(env_of(['HX_GR'], 3))
 
 

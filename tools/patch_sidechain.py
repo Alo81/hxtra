@@ -38,15 +38,24 @@ META = {'false': 'Off', 'true': 'On', 'displayName': 'Input Sidechain', 'display
 SC_COST = 10                        # a core: ~100 cycles a 16-sample block [hypothesis: not measured]
 
 
-def dsp_asm(dm, pm):
-    """gate_sc.asm with its data at dm and its code at pm."""
-    return open(ASM).read().replace('SC_DM_BASE', f'{dm:#x}').replace('SC_PM_BASE', f'{pm:#x}')
+def dsp_asm(dm, pm, ctrl=None):
+    """gate_sc.asm with its data at dm and its code at pm, its control code in DDR2 at ctrl (default: tools/block3.py
+    ctrl_place)."""
+    ctrl = block3.ctrl_place('HX_GATE_SC') if ctrl is None else ctrl
+    text = open(ASM).read().replace('SC_DM_BASE', f'{dm:#x}').replace('SC_PM_BASE', f'{pm:#x}')
+    return text.replace('SC_CTRL_BASE', f'{ctrl:#x}')
 
 
 def dsp_size():
-    """(data words, instructions) of gate_sc.asm."""
-    secs, _ = pa.sasm.assemble(dsp_asm(nam_multi.B3, nam_multi.NW3), 'gate_sc.asm')
-    return tuple(sum(len(s.words) for s in secs if s.kind == k) for k in ('dm', 'pm'))
+    """(data words, instructions) of gate_sc.asm in Block 3."""
+    secs, _ = pa.sasm.assemble(dsp_asm(nam_multi.B3, nam_multi.NW3, block3.CTRL_PM_LO), 'gate_sc.asm')
+    return tuple(sum(len(s.words) for s in secs if s.kind == k and not block3.in_ddr2(s)) for k in ('dm', 'pm'))
+
+
+def dsp_ctrl_size():
+    """The instructions of its control code in DDR2 (tools/block3.py ctrl_place)."""
+    secs, _ = pa.sasm.assemble(dsp_asm(nam_multi.B3, nam_multi.NW3, block3.CTRL_PM_LO), 'gate_sc.asm')
+    return sum(len(s.words) for s in secs if block3.in_ddr2(s))
 
 
 def dsp_place():
@@ -60,10 +69,10 @@ def patch_dsp(l6ia_bytes, log=print):
     secs, syms = pa.sasm.assemble(dsp_asm(dm, pm), 'gate_sc.asm')
     entries = pa.l6ia.parse(l6ia_bytes)
     e2 = l6ia_bytes[entries[2]['payload_off']: entries[2]['payload_off'] + entries[2]['payload_len']]
-    ldr = []
+    ldr = block3.ldr(secs)
     for sec in secs:
-        ldr += (pa.pack_init_l48 if sec.kind == 'pm' else pa.pack_init_l32)(sec.addr, sec.words)
-        log(f"[+] Entry 2: sidechain {len(sec.words)} {'instructions' if sec.kind == 'pm' else 'words'} @ {sec.kind.upper()} {sec.addr:#x}")
+        where = 'DDR2 ISA' if block3.in_ddr2(sec) else sec.kind.upper()
+        log(f"[+] Entry 2: sidechain {len(sec.words)} {'instructions' if sec.kind == 'pm' else 'words'} @ {where} {sec.addr:#x}")
     ldr += pa.wrap_primitive(e2, f'{CORE:#x}:{ORIG:#x}', syms['ENTRY_2720'], (ORIG_CTRL, syms['CTRL_2720']))
     ldr += pa.wrap_primitive(e2, f'{JACK:#x}:{JACK_ORIG:#x}', syms['ENTRY_2A94'])
     ldr += pa.wrap_primitive(e2, f'{METER:#x}:{METER_ORIG:#x}', syms['ENTRY_2390'])

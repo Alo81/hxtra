@@ -46,15 +46,24 @@ def nw(pm):
     return nam_multi.NW3 + (pm - nam_multi.NW3) * 3 // 2
 
 
-def dsp_asm(dm, pm):
-    """fx_gate.asm with its data at dm and its code at pm."""
-    return open(ASM).read().replace('GATE_DM_BASE', f'{dm:#x}').replace('GATE_PM_BASE', f'{pm:#x}')
+def dsp_asm(dm, pm, ctrl=None):
+    """fx_gate.asm with its data at dm and its code at pm, its control code in DDR2 at ctrl (default: tools/block3.py
+    ctrl_place)."""
+    ctrl = block3.ctrl_place('HX_FX_GATE') if ctrl is None else ctrl
+    text = open(ASM).read().replace('GATE_DM_BASE', f'{dm:#x}').replace('GATE_PM_BASE', f'{pm:#x}')
+    return text.replace('GATE_CTRL_BASE', f'{ctrl:#x}')
 
 
 def dsp_size():
-    """(data words, instructions) of fx_gate.asm."""
-    secs, _ = pa.sasm.assemble(dsp_asm(nam_multi.B3, nam_multi.NW3), 'fx_gate.asm')
-    return tuple(sum(len(s.words) for s in secs if s.kind == k) for k in ('dm', 'pm'))
+    """(data words, instructions) of fx_gate.asm in Block 3."""
+    secs, _ = pa.sasm.assemble(dsp_asm(nam_multi.B3, nam_multi.NW3, block3.CTRL_PM_LO), 'fx_gate.asm')
+    return tuple(sum(len(s.words) for s in secs if s.kind == k and not block3.in_ddr2(s)) for k in ('dm', 'pm'))
+
+
+def dsp_ctrl_size():
+    """The instructions of its control code in DDR2 (tools/block3.py ctrl_place)."""
+    secs, _ = pa.sasm.assemble(dsp_asm(nam_multi.B3, nam_multi.NW3, block3.CTRL_PM_LO), 'fx_gate.asm')
+    return sum(len(s.words) for s in secs if block3.in_ddr2(s))
 
 
 def dsp_place():
@@ -68,10 +77,10 @@ def patch_dsp(l6ia_bytes, log=print):
     secs, syms = pa.sasm.assemble(dsp_asm(dm, pm), 'fx_gate.asm')
     entries = pa.l6ia.parse(l6ia_bytes)
     e2 = l6ia_bytes[entries[2]['payload_off']: entries[2]['payload_off'] + entries[2]['payload_len']]
-    ldr = []
+    ldr = block3.ldr(secs)
     for sec in secs:
-        ldr += (pa.pack_init_l48 if sec.kind == 'pm' else pa.pack_init_l32)(sec.addr, sec.words)
-        log(f"[+] Entry 2: gate {len(sec.words)} {'instructions' if sec.kind == 'pm' else 'words'} @ {sec.kind.upper()} {sec.addr:#x}")
+        where = 'DDR2 ISA' if block3.in_ddr2(sec) else sec.kind.upper()
+        log(f"[+] Entry 2: gate {len(sec.words)} {'instructions' if sec.kind == 'pm' else 'words'} @ {where} {sec.addr:#x}")
     ldr += pa.wrap_primitive(e2, f'{READER:#x}:{ORIG:#x}', syms['ENTRY_2618'], (ORIG_CTRL, syms['CTRL_2618']))
     new, _, _ = pa.l6ia.rebuild_archive(l6ia_bytes, {2: pa.l6ia.swap32(pa.inject_sharc_ldr_blocks(e2, ldr))})
     return new

@@ -174,8 +174,8 @@ um_wanted:                          @ -> r0 path A's destination for a preset's 
     movhi r0, #MAIN
     pop {r3, pc}
 
-um_code:                            @ -> r0 the mode code less 1: the setting, + MIX_CODE while Output Mixer is On
 .if IO_MIX
+um_code:                            @ -> r0 the mode code less 1: the setting, + MIX_CODE while Output Mixer is On
     push {r4, lr}
     bl um_setting
     mov r4, r0
@@ -189,7 +189,7 @@ um_code:                            @ -> r0 the mode code less 1: the setting, +
     moveq r0, r4
     pop {r4, pc}
 .else
-    b um_setting
+.set um_code, um_setting            @ no Output Mixer: the code is the setting, and the module is as before it
 .endif
 
 um_setting:                         @ -> r0 the setting, 0..its max

@@ -106,6 +106,8 @@ g_out:
     NOP;
     RTS;
 
+// The control code, at GATE_CTRL_BASE: in DDR2 (tools/block3.py ctrl_place), where parameter changes, not samples, run it
+.section pm GATE_CTRL_BASE
 CTRL_2618:                              // (pid R4, the value at R8, the reader's state R12): a C function
     R2 = R4;
     R1 = GATE_PID;

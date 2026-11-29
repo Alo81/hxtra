@@ -396,6 +396,8 @@ fp_max:                                 // R1 = the largest |sample| of the 16 w
 fp_mx: F1 = MAX(F0, F1);
     RTS;
 
+// The control code, at GR_CTRL_BASE: in DDR2 (tools/block3.py ctrl_place), where parameter changes, not samples, run it
+.section pm GR_CTRL_BASE
 // The cores' control functions, called as (pid R4, pointer to the value R8, the core's state R12) [verified on unit]:
 // pids GR_PID.. are the GR knobs, kept here for the frame; any other goes to the stock function untouched.
 CTRL_271A:

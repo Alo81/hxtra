@@ -141,6 +141,8 @@ m_out:
     NOP;
     JUMP ORIG_2390;
 
+// The control code, at SC_CTRL_BASE: in DDR2 (tools/block3.py ctrl_place), where parameter changes, not samples, run it
+.section pm SC_CTRL_BASE
 CTRL_2720:                              // (pid R4, the value at R8, the core's state R12): a C function
     R2 = R4;
     R1 = SC_PID;

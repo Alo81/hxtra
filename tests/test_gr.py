@@ -301,6 +301,7 @@ def dsp_ranges():
     """[start, end) normal-word ranges of the wrapper's data and code, beside two NAM slots."""
     dm, pm = block3.place('HX_GR', {})
     secs, _ = sasm.assemble(pc.dsp_asm(dm, pm), 'frame_probe.asm')
+    secs = [s for s in secs if not block3.in_ddr2(s)]       # the control code, in DDR2
     (n_dm,), (n_pm,) = ([len(s.words) for s in secs if s.kind == k] for k in ('dm', 'pm'))
     return (dm, dm + n_dm), (pc.nw(pm), pc.nw(pm + n_pm + (n_pm & 1)))
 

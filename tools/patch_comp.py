@@ -332,9 +332,12 @@ def e0_set_param_counts(e0, name_idx, old, new):
     return bytes(e0)
 
 
-def dsp_asm(dm, pm):
-    """frame_probe.asm with its data at dm and its code at pm."""
-    return open(ASM).read().replace('GR_DM_BASE', f'{dm:#x}').replace('GR_PM_BASE', f'{pm:#x}')
+def dsp_asm(dm, pm, ctrl=None):
+    """frame_probe.asm with its data at dm and its code at pm, its control code in DDR2 at ctrl (default: tools/block3.py
+    ctrl_place)."""
+    ctrl = block3.ctrl_place('HX_GR') if ctrl is None else ctrl
+    text = open(ASM).read().replace('GR_DM_BASE', f'{dm:#x}').replace('GR_PM_BASE', f'{pm:#x}')
+    return text.replace('GR_CTRL_BASE', f'{ctrl:#x}')
 
 
 def nw(pm):
@@ -343,9 +346,15 @@ def nw(pm):
 
 
 def dsp_size():
-    """(data words, instructions) of frame_probe.asm."""
-    secs, _ = pa.sasm.assemble(dsp_asm(nam_multi.B3, nam_multi.NW3), 'frame_probe.asm')
-    return tuple(sum(len(s.words) for s in secs if s.kind == k) for k in ('dm', 'pm'))
+    """(data words, instructions) of frame_probe.asm in Block 3."""
+    secs, _ = pa.sasm.assemble(dsp_asm(nam_multi.B3, nam_multi.NW3, block3.CTRL_PM_LO), 'frame_probe.asm')
+    return tuple(sum(len(s.words) for s in secs if s.kind == k and not block3.in_ddr2(s)) for k in ('dm', 'pm'))
+
+
+def dsp_ctrl_size():
+    """The instructions of its control code in DDR2 (tools/block3.py ctrl_place)."""
+    secs, _ = pa.sasm.assemble(dsp_asm(nam_multi.B3, nam_multi.NW3, block3.CTRL_PM_LO), 'frame_probe.asm')
+    return sum(len(s.words) for s in secs if block3.in_ddr2(s))
 
 
 def dsp_place():
@@ -359,10 +368,10 @@ def patch_dsp(l6ia_bytes, log=print):
     secs, syms = pa.sasm.assemble(dsp_asm(dm, pm), 'frame_probe.asm')
     entries = pa.l6ia.parse(l6ia_bytes)
     e2 = l6ia_bytes[entries[2]['payload_off']: entries[2]['payload_off'] + entries[2]['payload_len']]
-    ldr = []
+    ldr = block3.ldr(secs)
     for sec in secs:
-        ldr += (pa.pack_init_l48 if sec.kind == 'pm' else pa.pack_init_l32)(sec.addr, sec.words)
-        log(f"[+] Entry 2: GR {len(sec.words)} {'instructions' if sec.kind == 'pm' else 'words'} @ {sec.kind.upper()} {sec.addr:#x}")
+        where = 'DDR2 ISA' if block3.in_ddr2(sec) else sec.kind.upper()
+        log(f"[+] Entry 2: GR {len(sec.words)} {'instructions' if sec.kind == 'pm' else 'words'} @ {where} {sec.addr:#x}")
     for prim, orig in WRAPS:
         ldr += pa.wrap_primitive(e2, f'{prim:#x}:{orig:#x}', syms[f'ENTRY_{prim:X}'],
                                  (syms[f'ORIG_CTRL_{prim:X}'], syms[f'CTRL_{prim:X}']))

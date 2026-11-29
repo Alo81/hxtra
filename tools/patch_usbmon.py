@@ -11,6 +11,8 @@ path A's destination: trim + 1000 * (mode + 1). The app's parameter map hands th
            and hands the trim on, and the Send jacks' writer 0x2aaa writes silence while it is USB Only; src/sharc/main_send.asm
            after it: while it is Main+Snd the Main jacks' writer 0x2aa8 keeps its samples and the phones' writer 0x2aab, which
            runs after the Send writer, adds them into the Send jacks; USB out's writer 0x2aac adds them into USB 3/4.
+           With HX_IO_MIX, src/sharc/io_mix.asm after main_send.asm: the Output Mixer, each jack channel a mix of the Main and
+           Send buses (mix_rows() reads HX_IO_MIX), while Global Settings > Ins/Outs > Mixer is On (tools/features/io_mixer.py).
 """
 import argparse
 import os
@@ -20,7 +22,7 @@ import nam_multi
 import patch_amp as pa
 
 SHARC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'sharc')
-ASM, MAIN_ASM = (os.path.join(SHARC, f) for f in ('usb_monitor.asm', 'main_send.asm'))
+ASM, MAIN_ASM, MIX_ASM = (os.path.join(SHARC, f) for f in ('usb_monitor.asm', 'main_send.asm', 'io_mix.asm'))
 FLAG = 'HX_USB_MONITOR'
 MODE_MAX = 3                            # 0 Main L/R, 1 Send/USB, 2 USB Only, 3 Main+Snd (DECISIONS.md)
 SEND, SEND_PROC = 0x2aaa, 0x8ce36       # the Send jacks' writer and its stock process code
@@ -30,21 +32,83 @@ USB_OUT, USB_OUT_PROC = 0x2aac, 0x8ce11 # USB out's writer and its stock process
 GAIN, GAIN_PROC, GAIN_CTRL = 0x80, 0x8d7f5, 0x60f3e2   # the Level gain: process code and control function
 
 
-def dsp_asm(dm, pm):
-    """usb_monitor.asm with its data at dm and its code at pm, main_send.asm's right after each (USB_MODE stays the first word)."""
-    um = open(ASM).read().replace('UM_DM_BASE', f'{dm:#x}').replace('UM_PM_BASE', f'{pm:#x}')
-    # usb_monitor.asm calls main_send.asm's SEND_VOL; sized alone, a stand-in target (a CALL is one instruction wherever it goes)
-    secs, _ = pa.sasm.assemble(um + '\n.equ SEND_VOL, 0\n', 'usb_monitor.asm')
+MIX_FLAG = 'HX_IO_MIX'
+MIX_DESTS = ('main_l', 'main_r', 'send_l', 'send_r', 'phones_l', 'phones_r')     # io_mix.asm's rows, in its X_ROWS order
+MIX_SOURCES = ('a_l', 'a_r', 'b_l', 'b_r')                                       # A the Main bus, B the Send bus
+# the calls between the files, for sizing one alone: a CALL is one instruction wherever it goes
+STAND_INS = '\n.equ SEND_VOL, 0\n.equ X_SEND, 0\n.equ X_MAIN, 0\n.equ X_PH, 0\n'
+
+
+def mix_rows(env=os.environ):
+    """HX_IO_MIX's rows, {destination: 4 linear levels in MIX_SOURCES order}, or None when it is unset. Its text is '1' (no row:
+    every jack as stock), or rows 'dest=src[:dB],src[:dB];dest=...', e.g. 'send_l=b_l,a_l:-6;send_r=b_r,a_r:-6': a source with
+    no dB is at 0 dB, one not named is silent in that row, and a jack with no row stays as the stock writer left it."""
+    text = (env.get(MIX_FLAG) or '').strip()
+    if not text:
+        return None
+    rows = {}
+    for part in filter(None, (p.strip() for p in ('' if text == '1' else text).split(';'))):
+        dest, eq, srcs = part.partition('=')
+        dest = dest.strip().lower()
+        if not eq or dest not in MIX_DESTS or dest in rows:
+            raise SystemExit(f'{MIX_FLAG}: {part!r}: a row is dest=src[:dB],... with dest one of {", ".join(MIX_DESTS)}, once each')
+        g = [0.0] * 4
+        for src in filter(None, (x.strip() for x in srcs.split(','))):
+            name, _, db = src.partition(':')
+            name = name.strip().lower()
+            try:
+                level = 10 ** (float(db) / 20) if db.strip() else 1.0
+            except ValueError:
+                level = None
+            if name not in MIX_SOURCES or level is None or level > 4.0:
+                raise SystemExit(f'{MIX_FLAG}: {src!r}: a source is one of {", ".join(MIX_SOURCES)}, its level in dB +12 at most')
+            g[MIX_SOURCES.index(name)] = level
+        rows[dest] = tuple(g)
+    return rows
+
+
+def _hooks(text, on):
+    """text with its //MIX lines live when on."""
+    return text.replace('//MIX ', '') if on else text
+
+
+MIX_JACKS = {'main_l': ('MAIN_BUF', 1, 0), 'main_r': ('MAIN_BUF', 0, 0), 'send_l': ('SEND_BUF', 0, 1),     # (its buffer's
+             'send_r': ('SEND_BUF', 1, 1), 'phones_l': ('PHONES_BUF', 0, 2), 'phones_r': ('PHONES_BUF', 1, 2)}      # word, ch, kind)
+
+
+def _mix_text(rows):
+    """io_mix.asm with its rows' records (io_mix.asm, X_ROWS) for rows."""
+    recs = []
+    for d in MIX_DESTS:
+        buf, ch, kind = MIX_JACKS[d]
+        recs.append(f'    .word {buf}, {ch}, {int(d in rows)}, {kind}, 0, 0\n'
+                    f'    .float {", ".join(repr(float(x)) for x in rows.get(d, (0.0,) * 4))}')
+    return open(MIX_ASM).read().replace('XM_ROWS', '\n'.join(recs))
+
+
+def dsp_asm(dm, pm, env=os.environ):
+    """usb_monitor.asm with its data at dm and its code at pm, main_send.asm's right after each (USB_MODE stays the first word),
+    and with HX_IO_MIX io_mix.asm's after main_send.asm's."""
+    rows = mix_rows(env)
+    um = _hooks(open(ASM).read(), rows is not None).replace('UM_DM_BASE', f'{dm:#x}').replace('UM_PM_BASE', f'{pm:#x}')
+    secs, _ = pa.sasm.assemble(um + STAND_INS, 'usb_monitor.asm')
     n_dm, n_pm = (sum(len(s.words) for s in secs if s.kind == k) for k in ('dm', 'pm'))
     main_pm = pm + n_pm + (n_pm & 1)    # from an even instruction, as each Block 3 feature starts
-    return um + '\n' + open(MAIN_ASM).read().replace('SM_DM_BASE', f'{dm + n_dm:#x}').replace('SM_PM_BASE', f'{main_pm:#x}')
+    ms = _hooks(open(MAIN_ASM).read(), rows is not None).replace('SM_DM_BASE', f'{dm + n_dm:#x}').replace('SM_PM_BASE', f'{main_pm:#x}')
+    if rows is None:
+        return um + '\n' + ms
+    secs, _ = pa.sasm.assemble(um + '\n' + ms + STAND_INS.replace('.equ SEND_VOL, 0\n', ''), 'main_send.asm')
+    dm_end, pm_end = (max(s.addr + len(s.words) for s in secs if s.kind == k) for k in ('dm', 'pm'))
+    xm = _mix_text(rows).replace('XM_DM_BASE', f'{dm_end:#x}').replace('XM_PM_BASE', f'{pm_end + (pm_end & 1):#x}')
+    return um + '\n' + ms + '\n' + xm
 
 
 def dsp_size():
-    """(data words, instructions) of usb_monitor.asm and main_send.asm, the instruction between them that evens main_send's start
-    counted."""
+    """(data words, instructions) of usb_monitor.asm and main_send.asm (and io_mix.asm with HX_IO_MIX), the instructions between
+    them that even each one's start counted."""
     secs, _ = pa.sasm.assemble(dsp_asm(nam_multi.B3, nam_multi.NW3), 'usb_monitor.asm')
-    pm = [s for s in secs if s.kind == 'pm']
+    pm = sorted((s for s in secs if s.kind == 'pm'), key=lambda s: s.addr)
+    assert all(b.addr >= a.addr + len(a.words) for a, b in zip(pm, pm[1:])), "the files' code in order, none overlapping"
     return sum(len(s.words) for s in secs if s.kind == 'dm'), max(s.addr + len(s.words) for s in pm) - min(s.addr for s in pm)
 
 
@@ -75,7 +139,8 @@ def patch_dsp(l6ia_bytes, log=print):
     ldr += pa.wrap_primitive(e2, f'{MAIN:#x}:{MAIN_PROC:#x}', syms['ENTRY_2AA8'])
     ldr += pa.wrap_primitive(e2, f'{PHONES:#x}:{PHONES_PROC:#x}', syms['ENTRY_2AAB'])
     ldr += pa.wrap_primitive(e2, f'{USB_OUT:#x}:{USB_OUT_PROC:#x}', syms['ENTRY_2AAC'])
-    ldr += pa.wrap_primitive(e2, f'{GAIN:#x}:{GAIN_PROC:#x}', syms['ENTRY_80'], (GAIN_CTRL, syms['CTRL_80']))
+    ctrl = syms['X_CTRL'] if 'X_CTRL' in syms else syms['CTRL_80']     # with the Output Mixer, its bit comes off first
+    ldr += pa.wrap_primitive(e2, f'{GAIN:#x}:{GAIN_PROC:#x}', syms['ENTRY_80'], (GAIN_CTRL, ctrl))
     log(f"[+] Entry 2: the mode word is DM {syms['USB_MODE']:#x}")
     new, _, _ = pa.l6ia.rebuild_archive(l6ia_bytes, {2: pa.l6ia.swap32(pa.inject_sharc_ldr_blocks(e2, ldr))})
     return new

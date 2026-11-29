@@ -33,6 +33,7 @@ ENTRY_2AAA:                             // the Send jacks' writer: I0 its instan
     NOP;
     DM(U_SAVE + 1) = R0;
     DM(U_SAVE + 2) = R1;
+//MIX    CALL X_SEND;                    // io_mix.asm, with HX_IO_MIX: bus B as it came
     CALL SEND_VOL;                      // main_send.asm: the Volume knob's level in Send/USB and Main+Snd (issue #226)
     R0 = DM(USB_MODE);
     R1 = USB_ONLY;

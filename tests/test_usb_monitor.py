@@ -389,3 +389,75 @@ def test_each_stock_setter_sends_the_trim_as_it_stores_it(m4emu, setter):
     assert m.read(io_record(TRIM_ID) + 4, 8) == value
     m.write(DST, b'\xee' * 8)
     assert m.call(GET_VALUE, TRIM_ID, DST) == 0 and m.read(DST, 8) == struct.pack('<B3sf', TRIM_TYPE, b'\xee' * 3, trim)
+
+
+# ---- the Output Mixer's setting (tools/features/io_mixer.py), which rides in the mode code: + 16 while it is On
+
+MIX_ID = IDS['io_mixer.on']
+
+
+class MixMonitor(Monitor):
+    """usb_monitor.s built with IO_MIX 1; GET_VALUE answers self.mix for the Output Mixer setting."""
+
+    def __init__(self, m4emu):
+        if 'mix' not in _code:
+            _code['mix'] = m4emu.assemble('src/m4/usb_monitor.s', MODS, IDS, inc={'io_mix.inc': '.equ IO_MIX, 1\n'})
+        saved, _code['um'] = _code.get('um'), _code['mix']
+        try:
+            super().__init__(m4emu)
+        finally:
+            if saved is None:
+                del _code['um']
+            else:
+                _code['um'] = saved
+
+    mix = None
+
+    def get_value(self, m):
+        if m.reg('r0') != MIX_ID:
+            return super().get_value(m)
+        if self.mix is None:
+            m.reg('r0', -1)
+        else:
+            m.write(m.reg('r1'), struct.pack('<II', 2, self.mix))
+            m.reg('r0', 0)
+
+
+@pytest.fixture
+def mix(m4emu):
+    return MixMonitor(m4emu)
+
+
+@pytest.mark.parametrize('on, value', [(None, 0), (0, MAIN_SEND), (1, 0), (1, SEND_USB), (1, MAIN_SEND)])
+def test_the_mixer_rides_in_the_mode_code(mix, on, value):
+    mix.mix, mix.value = on, value
+    mix.send(CTX, APP, 0, MAIN)
+    assert mix.modes == [(TRIM_TYPE, value + 16 * bool(on), -12.5)]
+
+
+def test_a_mixer_turn_sends_path_a_again(mix):
+    mix.mix, mix.value = 0, 0
+    mix.send(CTX, APP, 0, MAIN)
+    assert mix.apply('um_changed', 0x3333, MIX_ID) == []          # nothing changed yet
+    mix.mix = 1
+    assert mix.apply('um_changed', 0x3333, MIX_ID) == [(0x2844adcc, 9, MAIN)]
+    mix.send(CTX, APP, 0, MAIN)
+    assert mix.modes[-1][1] == 16
+    assert mix.apply('um_page', 0x3333) == []
+
+
+def test_without_the_mixer_its_setting_is_ignored(mon):
+    mon.send(CTX, APP, 0, MAIN)
+    assert mon.apply('um_changed', 0x3333, MIX_ID) == []
+    assert mon.modes == [(TRIM_TYPE, 0, -12.5)]
+
+
+def test_the_mixer_needs_usb_monitoring():
+    from features import io_mixer
+
+    class P:
+        values = {'io_mixer': {}}
+    with pytest.raises(SystemExit):
+        io_mixer.apply(P())
+    P.values = {'io_mixer': {}, 'usb_monitor': {}}
+    io_mixer.apply(P())

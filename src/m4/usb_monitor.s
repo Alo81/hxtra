@@ -7,6 +7,7 @@
 .syntax unified
 .thumb
 .include "hxtra.inc"
+.include "io_mix.inc"                @ IO_MIX: 1 with the Output Mixer (tools/features/io_mixer.py)
 .equ ENGINE, 0x28d92a99             @ () -> the engine the UI's block calls take
 .equ SET_OUTPUT, 0x28e03c69         @ (engine, grid position, value): an Output block's destination, as when Path B's merge moves
 .equ PARAM_FIND, 0x28df35a1         @ (ctx, instance, name's Entry 3 string, &handle): an app parameter's handle, < 0 when it has none
@@ -16,6 +17,7 @@
 .equ TRIM_NAME, 4209                @ usbInGain0_1, USB Input Trim: a float the DSP's Level gains [99] and [105] take as it comes
 .equ TRIM_ID, 0x99                  @ its Global Setting, USB In 1/2 Trim (an I/O setting): GET_VALUE gives what the stock last sent
 .equ CODE_STEP, 1000                @ trim + CODE_STEP * (mode + 1): above any trim, as usb_monitor.asm splits it
+.equ MIX_CODE, 16                   @ + MIX_CODE to mode + 1 while Output Mixer is On (src/sharc/io_mix.asm takes it off)
 .equ OUTPUT_A, 9                    @ path A's Output block's grid position
 .equ MAIN, 1
 .equ SEND, 6
@@ -99,7 +101,7 @@ um_mode:                            @ (ctx, app): the setting to the DSP inside 
     str r0, [sp, #12]
     str r0, [sp, #16]
 um_mode_trim:
-    bl um_setting
+    bl um_code
     adr r1, um_sent
     strb r0, [r1, #1]
     adds r0, #1
@@ -125,6 +127,10 @@ um_mode_done:
 .thumb_func
 um_changed:                         @ after the Global Settings slot repaint CHANGED(view, ID): a turn of this setting
     cmp r1, #SETTING_USB_MONITOR_PATH_A
+.if IO_MIX
+    it ne
+    cmpne r1, #SETTING_IO_MIXER_ON      @ or of Output Mixer
+.endif
     it ne
     bxne lr
     b um_apply
@@ -144,7 +150,7 @@ um_apply:                           @ sends path A's destination again when it i
     bne um_apply_done               @ unsent, or path A's Output is off
     bl um_wanted
     mov r6, r0
-    bl um_setting
+    bl um_code
     cmp r6, r4
     it eq
     cmpeq r0, r5
@@ -168,6 +174,24 @@ um_wanted:                          @ -> r0 path A's destination for a preset's 
     movhi r0, #MAIN
     pop {r3, pc}
 
+um_code:                            @ -> r0 the mode code less 1: the setting, + MIX_CODE while Output Mixer is On
+.if IO_MIX
+    push {r4, lr}
+    bl um_setting
+    mov r4, r0
+    movs r0, #SETTING_IO_MIXER_ON
+    movs r1, #SETTING_IO_MIXER_ON_MAX
+    movs r2, #SETTING_IO_MIXER_ON_DEFAULT
+    bl hxtra_setting_get
+    cmp r0, #0
+    ite ne
+    addne r0, r4, #MIX_CODE
+    moveq r0, r4
+    pop {r4, pc}
+.else
+    b um_setting
+.endif
+
 um_setting:                         @ -> r0 the setting, 0..its max
     push {r3, lr}
     movs r0, #SETTING_USB_MONITOR_PATH_A
@@ -179,5 +203,5 @@ um_setting:                         @ -> r0 the setting, 0..its max
 HXTRA_SETTING_GET
 
 .ltorg
-um_sent:                            @ what um_send last sent for path A: its destination in byte 0, the mode in byte 1
+um_sent:                            @ what um_send last sent for path A: its destination in byte 0, the mode code in byte 1
     .word 0xffff

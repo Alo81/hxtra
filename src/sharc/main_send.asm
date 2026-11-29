@@ -51,6 +51,7 @@ ENTRY_2AA8:                             // I0 the instance (DM(0, I0) its channe
     DM(S_SAVE + 3) = R2;
     DM(S_SAVE + 5) = I4;
     DM(S_SAVE + 6) = L4;
+//MIX    CALL X_MAIN;                    // io_mix.asm, with HX_IO_MIX: bus A
     R0 = DM(0, I0);
     R1 = 1;
     R0 = R0 AND R1;
@@ -145,6 +146,7 @@ ENTRY_2AAB:                             // I0 the instance (DM(0, I0) its channe
       R1 = FIX F1 BY R3;
 s_l:  DM(I5, M5) = R1;
 s_out:
+//MIX    CALL X_PH;                      // io_mix.asm, with HX_IO_MIX: the phones' level, and after ch 1 the mix
     R0 = DM(S_SAVE + 1);
     R1 = DM(S_SAVE + 2);
     R2 = DM(S_SAVE + 3);

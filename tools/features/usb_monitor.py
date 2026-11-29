@@ -28,7 +28,8 @@ PAGE_STOCK = bytes.fromhex('2de9 f047')             # push.w {r4-r10, lr}
 
 def apply(p):
     hook = p.own_entry(SEND_FN, SEND_FN_STOCK, 'the send of a path\'s destination to the DSP')
-    m = p.module('src/m4/usb_monitor.s')
+    mixer = 'io_mixer' in p.values     # tools/features/io_mixer.py: its setting rides in the mode code
+    m = p.module('src/m4/usb_monitor.s', inc={'io_mix.inc': f'.equ IO_MIX, {int(mixer)}\n'})
     p.chain_entry(CHANGED, CHANGED_STOCK, after=m['um_changed'])
     p.chain_entry(PAGE, PAGE_STOCK, after=m['um_page'])
     a = pm.Asm(p.next())

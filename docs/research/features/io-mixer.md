@@ -94,6 +94,15 @@ What the user asked for (2026-11-29): levels set on the unit, not at build time;
   - **Option 1, the stock settings list.** 24 levels make 8 pages of 3 knobs, e.g. "Main L ← A L". It needs no new UI code at all, and every level gets the stock knob feel, click-to-default, save and repaint. Cost: page counts and labels only.
   - **Option 2, a grid page** (later): one screen with 6 jack columns and 4 source rows, the knobs picking a jack and a source. It's nicer to look at, but means own paint code, as the tuner's settings view has ([tuner-page.md](tuner-page.md)).
   - **Recommend Option 1 first:** it works with HX Edit's absence of support, MIDI and storage at once.
+- **Built (Option 1), branch `io-mixer-page`** [verified offline: tests; not yet on the unit]:
+  - `tools/features/output_mixer.py`: a Global Settings section "Output Mixer", 24 settings in `patch_usbmon.MIX_DESTS` × `MIX_SOURCES` order, labelled "Main L / A Left" and so on, each Off or −60..+12 dB (value = the level code's step), stock routing by default. Built with `HX_IO_MIX`; `WEB` False, as `io_mixer`.
+  - Storage: virtual IDs `0xe7..0xfe`, 7 bits each: container 114 past `io_mixer.on`, 115, 116, then the guarded retired IDs 63, 74, 78, 101, 120 (132 stays free). This needs the widened ID range (branch `io-mixer-ids`).
+  - **Guards** (`setting_ids.GUARDED`): a retired ID holds an earlier build's value or its stock limits value, so its container must hold `0b101` in bits 21..23, else the engine reads it as unset (every default), and the first store writes the guard with the defaults. No earlier value has those bits. Tests: `test_a_guarded_container_*`.
+  - Value text: one 74-string table shared by all 24 (`patch_menu` now shares a table between settings with the same values), and the value-text cave compares IDs past `0xff` with `movw` + `cmp` (`test_value_text_serves_virtual_ids_past_0xff`).
+  - **Sends** (`src/m4/usb_monitor.s`, `um_levels`): each send of path A's destination (a preset load, a boot, a Path A Out or Mixer change) sends the mode code and then all 24 level codes, so the trim's last word stays the mode code. A level's turn (`um_changed`, IDs `LEVEL_FIRST..+23`) forgets the mode code sent, so `um_apply` sends path A again. So the order question above is settled: the level codes never come last.
+  - Image: `HXtra_io_mix_page.hxf` (every feature, `HX_IO_MIX=1`), not loaded.
+  - **On the unit:** (1) the section shows 8 pages, values and labels; (2) a level turn changes the sound at once, with no burst or dropout; (3) the levels survive a power-cycle, and a stock boot and back, which tests the guard and the Globals load of bits 0..23 of retired IDs [hypothesis: the load keeps them]; (4) 25 sends per preset load cause no lag or lost message [hypothesis].
+  - [hypothesis] A turn re-sends path A's destination, 26 messages per detent. If a fast turn lags, send only the turned level (it needs the app and parameter handle outside `um_send`: keep them from the last send).
 - **Sending a level:** on each change of a mixer setting (`um_changed` already sees a change by ID), `usb_monitor.s` sends `level_code` for that crosspoint on USB Input Trim. Then it sends Path A Out's normal code again (trim + mode + Mixer), so the app's last value is a real trim. Otherwise a preset load could re-send a level code where a trim belongs [hypothesis: whether the app re-sends the last value on a preset load is not known for this parameter]. On boot, and on a preset load, all 24 levels go down again, 24 sends of the same function `um_send` uses. They're spaced if the app queue needs it [hypothesis].
 - **Shortcut:**
   - Long press already gives each footswitch a Hold function (`long_press.fs1..fs5`).
@@ -114,7 +123,11 @@ What the user asked for (2026-11-29): levels set on the unit, not at build time;
     - Replace the BL at `0x28dde4cc` (`p.own_call`, as Label Color does) with a shim: a virtual ID goes to `virt_set` with the record's int, any other to `0x28e1f8f4` as before.
     - Then every HXtra setting, the mixer's 24 levels included, is MIDI-controllable through stock controller nodes. The engine's store, save and repaint follow, and `um_changed` sends the level to the DSP as on a knob turn.
   - **To do:**
-    - Learn how a kind-1 node is made (who writes +0x28 = 1, and +0x30) and whether the nodes live in the preset (per preset!) or globally.
+    - ~~Learn how a kind-1 node is made~~ **Found** [verified offline: disassembly, 2026-11-29]: nodes are **decoded from each preset's controller section**. `0x28dddfb8(table, node, i, buf, pos*, end, ...)` is a msgpack decoder (map16 `0xde` or a fixmap, integer keys 0..13 through a `tbb`); it starts a node as kind 3 (none) at +0x28, and a key sets the kind, the setting ID at +0x30 (`strh` at `0x28dde10c`/`0x28dde2ee`) and the other fields. Its only caller, `0x28de0f24`, is called by the preset loader at `0x28deb2aa` with the parameter controllers' table (`0x28d9608c()` = `0x28125d30`), and once more at `0x28deb8fe` with a table from a literal (a template or default preset [hypothesis]). So the nodes are **per preset**, and a kind-1 node exists only when a preset file carries one. HX Edit and the Stomp's own Controller Assign never write kind 1 [hypothesis: the Stomp's menus offer only parameters and bypass].
+    - **So, three ways to MIDI-control a level:**
+      1. **Our own CC hook** (recommended for the global mixer): in MIDI receive (`0x28d9b89c`), before `0x28dde408`, a CC in the Mixer's CC range sets that level through `virt_set` (scaled 0..127 to the 74 steps, or CC value = step for 0..73) and sends it as a turn does. Global, independent of presets, no file format change. Needs the user's choice of CCs (24 consecutive CCs outside 0..3, 32 and 49..81, e.g. 20..43, or a setting "Mixer CC: Off, 20, 85, ...").
+      2. **Runtime kind-1 nodes:** after each preset load, take free nodes (+0x44 = 0x40), fill kind 1, +0x30 the ID, +0x10 = 8 and +0x14 the CC, and link them on controller 8's list; then the 0x28dde4cc shim (above) sends virtual IDs to `virt_set`. More machinery than (1) for the same result, and up to 24 of the 64 nodes.
+      3. **Kind-1 entries in presets:** per-preset MIDI maps, but our own writer of the stock controller section, and HX Edit's view of it is unknown. Only worth it with Option B's per-preset idea, which gets MIDI from Controller Assign anyway.
     - Make one for a virtual ID at boot, or from the Mixer page, with a CC.
     - Emulate a CC through `0x28dde408` onto it in `m4emu`.
     - Check that the field at +0x10 is 8 (MIDI CC) and +0x14 the CC, as for bypass nodes ([m4/footswitches.md](../m4/footswitches.md)).
@@ -161,8 +174,8 @@ The user first pictured the mixer as options on the presets' IN and OUT blocks. 
 
 ### Implementation order
 
-1. Virtual IDs to `0x17d` (engine, menu, tests), and the container research above.
-2. 24 level settings and the Mixer category (Option 1), `level_code` sends in `usb_monitor.s`, re-sends on boot and on preset load. Tests in `m4emu`, as `tests/test_usb_monitor.py` does.
+1. Virtual IDs to `0x17d` (engine, menu, tests), and the container research above. **Done** on `io-mixer-ids`, for review.
+2. 24 level settings and the Mixer category (Option 1), `level_code` sends in `usb_monitor.s`, re-sends on boot and on preset load. Tests in `m4emu`, as `tests/test_usb_monitor.py` does. **Done** on `io-mixer-page` (see "Built" above).
 3. MIDI CC hook.
 4. Long-press "Mixer".
 5. Unit tests (with the user): `HXtra_io_mix_2.hxf`'s checks below, then a build with the page.

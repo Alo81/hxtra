@@ -67,16 +67,14 @@ What the user asked for (2026-11-29): levels set on the unit, not at build time;
 
 ### More room for settings (the user's ask: research ways to expand the list) [verified offline unless tagged]
 
-1. **More virtual IDs.**
-   - Every ID above `0xcb` up to `0x17d` gets −3 from `GET_VALUE`, the limits getter, the class function and the long label, and nothing from the step ([m4/settings.md](../m4/settings.md), "Settings stores"). The menu's page tables hold halfword IDs, with `0x17e` for an empty slot, and the engine's table entries are 2-byte IDs too.
-   - The 0xf9 cap has no recorded reason. It looks like a Thumb convenience: `cmp r0, #0xf9` fits an 8-bit immediate, while `0x17d` doesn't, so it needs a `movw` and a register compare.
-   - So the range can likely grow to `0xcc..0x17d`, 178 IDs instead of 46.
-   - **To do:**
-     - Widen `setting_ids.VIRTUAL_IDS` and replace the `cmp #imm` range checks in `virtual_settings.s` and `patch_menu.py` (lines 390 and 886: `VIRT_FIRST`, `VIRT_LAST`).
-     - Emulate every stock settings function on `0xfa..0x17d` (`test_virtual_settings.py` already checks 0xfa and 0x17d for −3).
-     - Look for byte-wide ID stores: the event's setting ID at +8 (`0x28dd25d8`), the repaint `0x28dceb30(view, ID)`, the Globals file's msgpack (virtual IDs never reach it, as their values live in containers).
-     - **Then on the unit:** a setting on `0x150`, turned, saved, power-cycled.
-     - [hypothesis] HX Edit: it reads Globals by the stores' IDs, so it shouldn't see these at all.
+1. **More virtual IDs** (branch `io-mixer-ids`, not merged into `io-mixer`).
+   - GET_VALUE, the limits getter and the long label know no ID above `0xcb` up to `0x17d` (−3).
+   - The menu's page tables hold halfword IDs, with `0x17e` for an empty slot, and the engine's table entries are 2-byte IDs.
+   - **But the stock class function `0x28e20250` treats `0xfa..0x17d` as a range of its own:** it gives them class 0 (`subs r0,#0xfa; cmp r0,#0x83`), and only `0xcc..0xf9` get −3 [verified offline, emulated]. That's the likely reason the engine stopped at `0xf9`: Line 6 reserves 132 IDs there, unused on the HX Stomp as far as known.
+   - The engine answers its own IDs' class itself, so `io-mixer-ids` widens `VIRTUAL_IDS` to `0xcc..0x17d` (178 IDs). `virtual_settings.s` compares against `VIRT_END` (`0x17e`, a Thumb-2 immediate), and the settings and Label Color tests pass, plus a test pinning the stock class facts.
+   - **Before merging:**
+     - Search the stock image for other users of `0xfa..0x17d`: an ID compare or a table indexed by ID − 0xfa, e.g. HX Edit's Globals sync or another product's settings sharing the code.
+     - **On the unit:** a setting on `0x150`, turned, saved, power-cycled, and HX Edit connected.
 2. **More containers.**
    - The main store's other empty-label IDs all have stock reads or writes (`setting_ids.py free`: 21, 28, 85..93, 100), so they're not free.
    - The 11 IDs HXtra used and then retired (29, 63, 74, 78, 101, 102, 104, 120, 126, 128, 132; `setting_ids.IDS`) are int records that the Globals file saves and no stock code reads. But the boot-time bulk loop re-applies IDs 1..0x88 through the stock setter, unlike 105..116, so their stock limits may clamp a bit field.

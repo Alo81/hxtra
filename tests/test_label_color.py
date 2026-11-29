@@ -69,12 +69,12 @@ def test_the_feature():
     assert lc.TEAL == TEAL, "Tap LED Color's Teal"
 
 
-@pytest.mark.parametrize('pid', (0xcc, 0xdf, 0xf9))
+@pytest.mark.parametrize('pid', (0xcc, 0xdf, 0xf9, 0x17d))
 def test_an_hxtra_setting_is_teal(label, pid):
     assert label.colour(1, pid) == TEAL
 
 
-@pytest.mark.parametrize('pid', (0, 25, 26, 0xcb, 0xfa, 0x17e))
+@pytest.mark.parametrize('pid', (0, 25, 26, 0xcb, 0x17e, 0x200))
 def test_a_stock_setting_stays_white(label, pid):
     assert label.colour(1, pid) == WHITE
 

@@ -79,7 +79,7 @@ def test_add_virtual_refuses_a_field_too_narrow_and_a_long_label():
 
 def test_virtual_inc_lists_the_table_and_labels():
     inc = pm.virtual_inc(VIRT, PACKING, {'get': 0x28e60000, 'limits': 0x28e60010, 'label': 0x28e60020})
-    assert '.equ VIRT_FIRST, 0xcc\n' in inc and '.equ VIRT_LAST, 0xf9\n' in inc and '.equ VIRT_COUNT, 3\n' in inc
+    assert '.equ VIRT_FIRST, 0xcc\n' in inc and '.equ VIRT_LAST, 0x17d\n' in inc and '.equ VIRT_END, 0x17e\n' in inc and '.equ VIRT_COUNT, 3\n' in inc
     assert '.equ GET_STOCK, 0x28e60001\n' in inc and '.equ LABEL_STOCK, 0x28e60021\n' in inc
     assert '    .hword 0xce\n    .byte 116, 24, 8, 199, 7, 2\n' in inc
     assert inc.count('    .byte 68, 101, 109, 111, 10') == 3     # b'Demo\n', each label padded to 36 bytes
@@ -176,11 +176,11 @@ def test_get_reads_each_field_and_the_default_above_max(m4emu):
 
 def test_get_leaves_other_ids_to_stock_and_unused_virtual_ids_unknown(m4emu):
     e = Engine(m4emu)
-    for pid in (0x40, 0xcb, 0xfa, 0x17d):
+    for pid in (0x40, 0xcb, 0x17e, 0x200):
         e.m.log.clear()
         e.m.call(e.va('virt_get'), pid, OUT)
         assert [at for at, _ in e.m.log] == [GET_STOCK] and e.m.reg('r0') == pid and e.m.reg('r1') == OUT
-    assert e.get(0xd0)[0] == -3 and e.get(0xf9)[0] == -3
+    assert e.get(0xd0)[0] == -3 and e.get(0xf9)[0] == -3 and e.get(0x17d)[0] == -3
 
 
 def test_limits_fill_a_main_store_record(m4emu):
@@ -201,7 +201,7 @@ def test_class_is_the_main_store_and_other_ids_go_back_to_stock(m4emu):
     e.m.write(DST, b'\xee')
     assert e.m.call(e.va('virt_class'), 0xcd, DST) == 0 and e.m.read(DST, 1) == b'\0'
     assert e.m.call(e.va('virt_class'), 0xd0, DST) == 0xfffffffd
-    for pid, to in ((0x10, CLASS_BELOW), (0xcb, CLASS_BELOW), (0xfa, CLASS_ABOVE), (0x17d, CLASS_ABOVE)):
+    for pid, to in ((0x10, CLASS_BELOW), (0xcb, CLASS_BELOW), (0x17e, CLASS_ABOVE), (0x200, CLASS_ABOVE)):
         e.m.log.clear()
         e.m.call(e.va('virt_class'), pid, DST)
         assert [at for at, _ in e.m.log] == [to] and e.m.reg('r0') == pid
@@ -426,7 +426,7 @@ def test_built_settings_functions_serve_virtual_and_stock_ids(m4emu):
 def test_built_class_matches_stock_for_stock_ids(m4emu):
     built, stock = Built(m4emu, demo_build()).m, stock_m4(m4emu)
     for pid in (0, 0x10, 0x95, 0x96, 0xbd, 0xcb, 0xd0, 0xfa, 0x17d, 0x17e, 0x200):
-        if 0xcc <= pid <= 0xf9:
+        if 0xcc <= pid <= 0x17d:
             continue
         got = []
         for m in (built, stock):
@@ -531,3 +531,18 @@ def test_built_turn_on_a_stock_displays_setting_is_the_stock_turn(m4emu, slot):
 
 
 SETTINGS_IDS = setting_ids.by_name()
+
+
+@pytest.mark.firmware
+def test_stock_reserves_a_class_for_ids_above_0xf9(m4emu):
+    """The limits getter and the long label know no ID of 0xcc..0x17d (-3). The class function, though, gives 0xfa..0x17d class 0
+    (`subs r0,#0xfa; cmp r0,#0x83`), as for a main-store ID, and only 0xcc..0xf9 get -3: a range Line 6 reserves, unused on the
+    HX Stomp as far as known [hypothesis: no other stock use searched]. The engine answers its own IDs itself, so the widened range
+    rests on nothing else using 0xfa..0x17d (docs/research/features/io-mixer.md, "More room for settings")."""
+    m = stock_m4(m4emu)
+    for pid in setting_ids.VIRTUAL_IDS:
+        assert m.call(0x28e20280, pid, LIMITS) == 0xfffffffd, hex(pid)
+        assert m.call(0x28d97634, pid, DST, 0x21) == 0xfffffffd, hex(pid)
+        m.write(DST, b'\xee')
+        r0 = m.call(0x28e20250, pid, DST)
+        assert (r0, m.read(DST, 1)) == ((0xfffffffd, b'\xee') if pid <= 0xf9 else (0, b'\0')), hex(pid)

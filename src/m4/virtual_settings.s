@@ -1,4 +1,4 @@
-@ virtual_settings.s - the Global Settings IDs HXtra serves itself (tools/setting_ids.py VIRTUAL, 0xcc..0xf9): each value is a bit
+@ virtual_settings.s - the Global Settings IDs HXtra serves itself (tools/setting_ids.py VIRTUAL, 0xcc..0x17d): each value is a bit
 @ field of the main-store record of a dead float ID 105..116, which the stock Globals file saves with the other 136 records.
 @ tools/patch_menu.py owns GET_VALUE, the limits getter, the class function and the long-label function for virt_get, virt_limits,
 @ virt_class and virt_label, and its HXtra turn and click caves enter virt_turn and virt_click. Features store through virt_set
@@ -29,8 +29,8 @@
 virt_get:                           @ GET_VALUE(r0 ID, r1 out): {type, value} at out
     cmp r0, #VIRT_FIRST
     blo 1f
-    cmp r0, #VIRT_LAST
-    bls 2f
+    cmp r0, #VIRT_END
+    blo 2f
 1:  ldr r12, =GET_STOCK
     bx r12
 2:  push {r4, lr}
@@ -48,8 +48,8 @@ virt_get:                           @ GET_VALUE(r0 ID, r1 out): {type, value} at
 virt_limits:                        @ (r0 ID, r1 a 40-byte record): its value, limits and default, as a main-store record
     cmp r0, #VIRT_FIRST
     blo 1f
-    cmp r0, #VIRT_LAST
-    bls 2f
+    cmp r0, #VIRT_END
+    blo 2f
 1:  ldr r12, =LIMITS_STOCK
     bx r12
 2:  push {r4, lr}
@@ -69,8 +69,8 @@ none:                               @ an unused virtual ID: what the stock gives
 virt_class:                         @ (r0 ID, r1 out byte): 0, the main store's class, so the slider reads min and max as fill puts them
     cmp r0, #VIRT_FIRST
     blo 1f
-    cmp r0, #VIRT_LAST
-    bls 2f
+    cmp r0, #VIRT_END
+    blo 2f
 1:  cmp r0, #0xcb
     ite ls
     ldrls r12, =CLASS_BELOW
@@ -89,8 +89,8 @@ virt_class:                         @ (r0 ID, r1 out byte): 0, the main store's 
 virt_label:                         @ (r0 ID, r1 dst, r2 length): the long label
     cmp r0, #VIRT_FIRST
     blo 1f
-    cmp r0, #VIRT_LAST
-    bls 2f
+    cmp r0, #VIRT_END
+    blo 2f
 1:  ldr r12, =LABEL_STOCK
     bx r12
 2:  push {r4, r5, r6, lr}

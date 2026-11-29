@@ -153,10 +153,10 @@ The user first pictured the mixer as options on the presets' IN and OUT blocks. 
   - **every level MIDI-controllable** through Controller Assign (MIDI CC), or on an EXP pedal or footswitch;
   - the block's own Edit view as the Mixer page: no settings IDs and no container bits at all, and no custom page code.
 - **What it costs:**
-  - one of the 8 free preset IDs, about 46 KB of Entry 0, about 15 KB of Entry 4 and 3,250 Blob 0 words ([resource-limits.md](../resource-limits.md));
+  - one of the 8 free preset IDs, about 46 KB of Entry 0, about 15 KB of Entry 4 and 3,250 Blob 0 words ([resource-limits.md](../../resource-limits.md));
   - **Entry 3** [verified offline, 2026-11-29: `fx_block.add_block` from PR #223's branch on the stock image, float knobs]:
     - A first model costs +49,716 bytes with 1 knob, +49,924 with 5, +50,288 with 12 and +50,912 with 24. That's **52 bytes a knob**; most of the rest is add-model's copy of the string section and model table to the tail, which `fx_block` moves back home, so it's paid once per image.
-    - So 24 knobs add about 1.2 KB over a 1-knob model, inside the 1..11 KB left past the default build ([resource-limits.md](../resource-limits.md)) unless other new models take it first.
+    - So 24 knobs add about 1.2 KB over a 1-knob model, inside the 1..11 KB left past the default build ([resource-limits.md](../../resource-limits.md)) unless other new models take it first.
     - Stock models have up to 43 knobs (`HD2_SynthSubtractiveStereo`; `HD2_Synth3NoteGeneratorStereo` has 24), so 24 is an ordinary count.
   - **How the block reaches the mixer:** the block's kernel (its own primitive, as #223's) copies its 24 levels from its own DM (`DM(pid, I0)`) into `X_ROWS` each block. A block not seen for some blocks (a preset without it) returns the rows to stock routing. With two Mixer blocks in a preset, the last to run wins. No control function or code word is needed.
   - DSP time: a pass-through costs about nothing.

@@ -117,6 +117,12 @@ VIRTUAL = (   # (virtual ID, container ID, first bit, bits, the '<feature>.<key>
     (0x106, 74, 24, 7, 'input_mixer.r_main_r', ''),
     (0x107, 78, 24, 7, 'input_mixer.r_return_l', ''),
     (0x108, 101, 24, 7, 'input_mixer.r_return_r', ''),
+    (0x109, 132, 4, 7, 'output_mixer.main_l_level', "each output's own level: 132 below its guard, 120's bits 24..30, then usb_monitor's 112"),
+    (0x10a, 132, 11, 7, 'output_mixer.main_r_level', ''),
+    (0x10b, 120, 24, 7, 'output_mixer.send_l_level', ''),
+    (0x10c, 112, 2, 7, 'output_mixer.send_r_level', ''),
+    (0x10d, 112, 9, 7, 'output_mixer.phones_l_level', ''),
+    (0x10e, 112, 16, 7, 'output_mixer.phones_r_level', ''),
 )
 
 

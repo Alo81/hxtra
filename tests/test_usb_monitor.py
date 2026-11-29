@@ -404,7 +404,8 @@ INPUT_KEYS = [f'{side}_{src}' for side in usbmon.IN_SIDES for src in usbmon.IN_S
 INPUT_IDS = [IDS[f'input_mixer.{k}'] for k in INPUT_KEYS]
 INPUT_XPS = [usbmon.IN_FIRST + i for i in range(8)] + [usbmon.INPUT_ON]
 INPUT_DEFAULTS = [{s.key: s for s in im.SETTINGS}[k].default for k in INPUT_KEYS]
-N_CODES = 24 + 9
+OUT_IDS = [IDS[f'output_mixer.{d}_level'] for d in usbmon.MIX_DESTS]     # each output's own level, sent last
+N_CODES = 24 + 9 + 6
 VSET, CONTROLLERS_CC = 0x28e90000, 0x28dde408
 
 
@@ -432,6 +433,8 @@ class MixMonitor(Monitor):
         self.stored.append((pid, value))
         if pid in LEVEL_IDS:
             self.levels = {**self.levels, LEVEL_IDS.index(pid): value}
+        if pid in OUT_IDS:
+            self.outs = {**self.outs, OUT_IDS.index(pid): value}
         m.reg('r0', 0)
 
     def midi(self, cc, value):
@@ -444,6 +447,7 @@ class MixMonitor(Monitor):
     mix = None
     levels = {}                         # crosspoint -> what GET_VALUE answers for that level (absent: unset)
     inputs = {}                         # INPUT_IDS index -> what GET_VALUE answers for that Input Mixer setting
+    outs = {}                           # row -> what GET_VALUE answers for that output's own level
 
     def get_value(self, m):
         pid = m.reg('r0')
@@ -452,6 +456,14 @@ class MixMonitor(Monitor):
                 m.reg('r0', -1)
             else:
                 m.write(m.reg('r1'), struct.pack('<II', 2, self.cc))
+                m.reg('r0', 0)
+            return
+        if pid in OUT_IDS:
+            i = OUT_IDS.index(pid)
+            if i not in self.outs:
+                m.reg('r0', -1)
+            else:
+                m.write(m.reg('r1'), struct.pack('<II', 2, self.outs[i]))
                 m.reg('r0', 0)
             return
         if pid in INPUT_IDS:
@@ -550,7 +562,8 @@ def test_each_send_of_path_a_sends_every_level_after_the_mode(mix):
     mix.send(CTX, APP, 0, MAIN)
     assert mix.events == ['destination', 'mode'] + ['level'] * N_CODES
     assert mix.sent[:24] == [(3, xp, LEVEL_DEFAULTS[xp]) for xp in range(24)], 'unset: the defaults, stock routing'
-    assert mix.sent[24:] == [(3, xp, d) for xp, d in zip(INPUT_XPS, INPUT_DEFAULTS)], 'then the Input Mixer, On (Off) last'
+    assert mix.sent[24:33] == [(3, xp, d) for xp, d in zip(INPUT_XPS, INPUT_DEFAULTS)], 'then the Input Mixer, On (Off) last'
+    assert mix.sent[33:] == [(3, usbmon.OUT_FIRST + r, 61) for r in range(6)], 'then each output at 0 dB'
     mix.levels = {0: 0, 9: 55, 23: 73, 5: 74, 6: 0xffffffff}          # 74 and up: above max, the default
     mix.sent.clear()
     mix.send(CTX, APP, 0, MAIN)
@@ -591,7 +604,7 @@ def test_midi_ccs_are_off_by_default_and_go_on_to_the_controllers(mix):
     assert mix.stored == []
 
 
-@pytest.mark.parametrize('setting, first', [(1, 82), (2, 104)])
+@pytest.mark.parametrize('setting, first', [(1, 82), (2, 98)])
 def test_a_cc_in_the_mixers_window_sets_its_level_and_sends_path_a_again(mix, setting, first):
     assert om.CC_FIRST[setting] == first
     mix.mix, mix.cc = 1, setting
@@ -603,7 +616,7 @@ def test_a_cc_in_the_mixers_window_sets_its_level_and_sends_path_a_again(mix, se
         mix.send(CTX, APP, 0, MAIN)
         assert mix.sent[-N_CODES + xp] == (3, xp, step)
     assert len(mix.m.calls(CONTROLLERS_CC)) == stock, "a level CC is the mixer's alone"
-    for cc in (first - 1, first + 24):
+    for cc in (first - 1, first + 30):
         assert mix.midi(cc, 127) == [] and tuple(mix.m.calls(CONTROLLERS_CC)[-1])[2] == cc
 
 
@@ -648,7 +661,7 @@ def test_the_input_mixers_settings_go_down_with_the_levels(mix):
     mix.inputs = {0: 50, 3: 0, 7: 73, 8: 1, 5: 99}      # 99: above max, the default
     mix.send(CTX, APP, 0, MAIN)
     want = dict(enumerate(INPUT_DEFAULTS)) | {0: 50, 3: 0, 7: 73, 8: 1}
-    assert mix.sent[24:] == [(3, INPUT_XPS[i], want[i]) for i in range(9)]
+    assert mix.sent[24:33] == [(3, INPUT_XPS[i], want[i]) for i in range(9)]
     seen = []
     mix.m.stub(PARAM_SEND, lambda m: seen.append(struct.unpack('<Bxxxf', m.read(m.reg('r3'), 8))[1]))
     mix.send(CTX, APP, 0, MAIN)
@@ -664,4 +677,21 @@ def test_an_input_mixer_turn_sends_path_a_again(mix):
     for pid in INPUT_IDS:
         assert mix.apply('um_changed', 0x3333, pid) == [(0x2844adcc, 9, MAIN)], hex(pid)
         mix.send(CTX, APP, 0, MAIN)
-    assert mix.apply('um_changed', 0x3333, max(INPUT_IDS) + 1) == []
+    assert mix.apply('um_changed', 0x3333, max(OUT_IDS) + 1) == []
+
+
+def test_each_outputs_own_level_goes_down_last_and_by_midi_after_the_levels(mix):
+    mix.mix, mix.cc = 1, 1
+    mix.outs = {0: 50, 5: 0}
+    mix.send(CTX, APP, 0, MAIN)
+    seen = []
+    mix.m.stub(PARAM_SEND, lambda m: seen.append(struct.unpack('<Bxxxf', m.read(m.reg('r3'), 8))[1]))
+    mix.send(CTX, APP, 0, MAIN)
+    want = {0: -11, 5: None}
+    assert seen[34:] == [usbmon.output_code(d, want.get(r, 0)) for r, d in enumerate(usbmon.MIX_DESTS)]
+    for r, pid in enumerate(OUT_IDS):
+        assert mix.apply('um_changed', 0x3333, pid) == [(0x2844adcc, 9, MAIN)], hex(pid)
+        mix.send(CTX, APP, 0, MAIN)
+        assert mix.midi(82 + 24 + r, 127) == [(0x2844adcc, 9, MAIN)]
+        assert mix.stored[-1] == (pid, 73)
+        mix.send(CTX, APP, 0, MAIN)

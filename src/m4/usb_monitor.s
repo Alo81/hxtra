@@ -27,6 +27,13 @@
 .equ LEVEL_BASE, 1000000            @ patch_usbmon.LEVEL_BASE
 .equ FLOAT, 3                       @ a float {type, value}, as a stored trim comes
 .equ CONTROLLERS_CC, 0x28dde409      @ (table, 8, cc, float value): every controller assignment on that CC
+.equ OUTL_FIRST, SETTING_OUTPUT_MIXER_MAIN_L_LEVEL     @ each output's own level, consecutive IDs, in MIX_DESTS order
+.equ N_OUTS, 6
+.equ OUT_XP, 34                      @ patch_usbmon.OUT_FIRST
+.equ N_CCS, 30                       @ output_mixer.N_CCS: the levels, then the outputs'
+.if SETTING_OUTPUT_MIXER_PHONES_R_LEVEL - OUTL_FIRST != N_OUTS - 1
+.error "the outputs' levels' IDs are not consecutive"
+.endif
 .if LEVEL_MAX != 73
 .error "um_steps is LEVEL_MAX"
 .endif
@@ -157,6 +164,9 @@ um_changed:                         @ after the Global Settings slot repaint CHA
     bls 2f
     sub.w r2, r1, #INPUT_FIRST
     cmp r2, #N_INPUT - 1
+    bls 2f
+    subw r2, r1, #OUTL_FIRST
+    cmp r2, #N_OUTS - 1
     bhi 1f
 2:  adr r2, um_sent
     movs r3, #0xff
@@ -257,6 +267,16 @@ um_levels_input:
     adds r7, #1
     cmp r7, #N_INPUT
     blo um_levels_input
+    movs r7, #0
+um_levels_out:                      @ each output's own level, after: codes OUT_XP + its row
+    addw r0, r7, #OUTL_FIRST
+    movs r1, #LEVEL_MAX
+    movs r2, #SETTING_OUTPUT_MIXER_MAIN_L_LEVEL_DEFAULT
+    add.w r3, r7, #OUT_XP
+    bl um_one
+    adds r7, #1
+    cmp r7, #N_OUTS
+    blo um_levels_out
     add sp, #8
     pop {r4-r8, pc}
 
@@ -300,7 +320,7 @@ um_midi:                            @ owns MIDI receive's call at 0x28d9b91a of 
     adr.w r1, um_cc_first
     ldrb r1, [r1, r0]
     subs r6, r4, r1
-    cmp r6, #N_LEVELS - 1
+    cmp r6, #N_CCS - 1
     bhi um_midi_stock               @ outside the window (below it too: unsigned)
     vmov s0, r5
     vldr s1, um_steps
@@ -312,7 +332,10 @@ um_midi:                            @ owns MIDI receive's call at 0x28d9b91a of 
     cmp r1, #LEVEL_MAX
     it hi
     movhi r1, #LEVEL_MAX
-    add.w r0, r6, #LEVEL_FIRST
+    add.w r0, r6, #LEVEL_FIRST      @ a level; past them an output's own
+    cmp r6, #N_LEVELS
+    it hs
+    addhs.w r0, r6, #OUTL_FIRST - N_LEVELS
     bl hxtra_setting_set
     adr r2, um_sent
     movs r3, #0xff
@@ -333,7 +356,7 @@ um_steps:
 um_half:
     .float 0.5
 um_cc_first:                        @ by the setting's value: the window's first CC (output_mixer.CC_FIRST)
-    .byte 0, 82, 104
+    .byte 0, 82, 98
 .p2align 2
 um_in:                              @ the Input Mixer's settings as um_levels sends them, the levels then On: {ID, max, default}
 .irp k, L_MAIN_L, L_MAIN_R, L_RETURN_L, L_RETURN_R, R_MAIN_L, R_MAIN_R, R_RETURN_L, R_RETURN_R, ON

@@ -14,8 +14,9 @@ WEB = False
 ORDER = 103                         # after output_mixer (102)
 TITLE = 'Input Mixer'
 
-SIDES = (('l', b'Input L'), ('r', b'Input R'))                    # patch_usbmon.IN_SIDES
-SOURCES = (('main_l', b'Main L'), ('main_r', b'Main R'), ('return_l', b'Return L'), ('return_r', b'Return R'))   # IN_SOURCES
+SIDES = (('l', b'In Blk L'), ('r', b'In Blk R'))                    # patch_usbmon.IN_SIDES
+SOURCES = (('main_l', b'Input L'), ('main_r', b'Input R'), ('return_l', b'Return L'), ('return_r', b'Return R'))  # IN_SOURCES:
+# the keys keep the stock Input block's names (Main L/R); the unit's jacks, and these labels, say Input
 STOCK = {'l': 'main_l', 'r': 'main_r'}
 
 SETTINGS = (Setting('on', b'Mixer\nInput', (b'Off', b'On')),) + tuple(

@@ -839,6 +839,8 @@ def menu_entries(load, mods=None, env=os.environ, ids=None, cwd=None, virtual=No
     sections, stored = [], []   # (title, icon, [(ID, setting)] in page order) of each feature's category; (ID, setting) of all
     extra = {}                  # stock category -> (ID, setting) on its pages after its own
     swaps = {}                  # stock category -> {stock ID: the ID that takes its slot}
+    p.categories = {}           # feature -> its Global Settings category (6 on)
+    every = {f'{features.name(m)}.{s.key}': s for m in on for s in getattr(m, 'SETTINGS', ())}
     for m in on:
         mine = []
         for s in getattr(m, 'SETTINGS', ()):
@@ -854,8 +856,12 @@ def menu_entries(load, mods=None, env=os.environ, ids=None, cwd=None, virtual=No
                 swaps.setdefault(STOCK_CATEGORIES[menu][0], {})[m.REPLACES] = mine[0][0]
         elif getattr(m, 'REPLACES', None) is not None:
             raise SystemExit(f'patch-menu: {features.name(m)}: REPLACES needs MENU to name a stock category')
+        elif menu and getattr(m, 'PAGES', None):
+            sections.append((check_title(m), icon(m), section_pages(m, p, every)))
+            p.categories[features.name(m)] = 6 + len(sections) - 1
         elif menu and mine:
             sections.append((check_title(m), icon(m), mine + [(EMPTY_SLOT, None)] * (-len(mine) % 3)))
+            p.categories[features.name(m)] = 6 + len(sections) - 1
 
     for tab in (NAMES_LONG, NAMES_SHORT):
         if p.read(tab + NAME_LEN * 22, 8) != b'Main LCD':
@@ -884,6 +890,19 @@ def menu_entries(load, mods=None, env=os.environ, ids=None, cwd=None, virtual=No
     add_preset_keys(p)
     p.finish_chains()
     return p.output(), on
+
+
+def section_pages(m, p, every):
+    """A feature's PAGES (pages of three '<feature>.<key>' names, None an empty slot) as its section's (ID, setting) slots."""
+    out = []
+    for page in m.PAGES:
+        if len(page) != 3:
+            raise SystemExit(f'patch-menu: {features.name(m)}: a page of PAGES has three slots, not {len(page)}')
+        for name in page:
+            if name is not None and name not in every:
+                raise SystemExit(f'patch-menu: {features.name(m)}: PAGES names {name!r}, a setting no feature built in has')
+            out.append((p.id(name), every[name]) if name else (EMPTY_SLOT, None))
+    return out
 
 
 def virtual_inc(virt, packing, stocks):

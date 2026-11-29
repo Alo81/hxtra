@@ -608,4 +608,4 @@ def test_a_press_at_the_default_toggles_where_the_setting_says(m4emu):
 def test_every_mixer_level_toggles_0db_and_off():
     from features import input_mixer, output_mixer
     levels = [s for s in output_mixer.SETTINGS + input_mixer.SETTINGS if s.values == output_mixer.VALUES]
-    assert len(levels) == 32 and all({s.default, s.press} == {0, output_mixer.STEP_0DB} for s in levels)
+    assert len(levels) == 38 and all({s.default, s.press} == {0, output_mixer.STEP_0DB} for s in levels)

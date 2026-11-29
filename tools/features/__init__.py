@@ -18,6 +18,8 @@ A feature module may have:
              Breathing Line); 1..63 printable ASCII characters
   ICON       the stock image shown by that title, by name, e.g. 'Icon_Tempo' (default Icon_Displays); a name in
              tools/patch_menu.py ICONS. The icon strip at the top shows it too, at strip size, as a new lit and a new dim picture
+  PAGES      its section laid out by hand: pages of three '<feature>.<key>' names (any feature's settings), None an empty slot
+             (a page the feature draws itself); its Global Settings category number is then p.categories[<feature>]
   MENU       False when it shows its SETTINGS itself: they keep their IDs, limits and hxtra.inc lines but get no section
              (default True: a section of its own); or a stock
              category's name (patch_menu.STOCK_CATEGORIES, e.g. 'Footswitches'): its settings fill that category's trailing empty

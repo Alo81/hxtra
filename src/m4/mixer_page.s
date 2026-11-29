@@ -373,7 +373,8 @@ mp_fill:                            @ r0 fb, r1 a bar's layout entry, r2 the wid
     pop {r4, pc}
 
 .thumb_func
-mp_fmt:                             @ r0 a level 0..MAXV, r1 a buffer -> its text there: "Off", "-60 dB" .. "0 dB" .. "+12 dB"
+mp_fmt:                             @ r0 a level 0..MAXV, r1 a buffer -> its text there: "Off", "-60dB" .. "0dB" .. "+12dB" (as the stock 0.0dB:
+                                    @ with a space, -60 dB in hx28_light is wider than a column)
     cbnz r0, 1f
     movs r2, #'O'
     strb r2, [r1], #1
@@ -398,8 +399,6 @@ mp_fmt:                             @ r0 a level 0..MAXV, r1 a buffer -> its tex
     strb r2, [r1], #1
 4:  adds r0, #'0'
     strb r0, [r1], #1
-    movs r2, #' '
-    strb r2, [r1], #1
     movs r2, #'d'
     strb r2, [r1], #1
     movs r2, #'B'

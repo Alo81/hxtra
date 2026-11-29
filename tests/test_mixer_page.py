@@ -202,7 +202,7 @@ def test_the_paint_draws_the_page_over_the_whole_screen(page):
     paint(page)
     assert page.fills[0] == (0, 0, 320, 240, 0), 'black first'
     words = [t[0] for t in page.texts]
-    assert words == ['Mixer: Main L', 'A Left', '+12 dB', 'A Right', 'Off', 'B Left', '0 dB', 'B Right', '-60 dB', 'Level', 'Off']
+    assert words == ['Mixer: Main L', 'A Left', '+12dB', 'A Right', 'Off', 'B Left', '0dB', 'B Right', '-60dB', 'Level', 'Off']
     title = page.texts[0]
     assert title[1:] == (160, 238, 1, mp.WHITE, 7)
     bars = page.fills[1:]
@@ -227,7 +227,7 @@ def test_a_values_text_is_its_db(page, db):
     page.values[ident(0, 0)] = om.STEP_0DB + db
     page.turn(0, 0)
     paint(page)
-    assert page.texts[2][0] == f'{db:+d} dB'
+    assert page.texts[2][0] == f'{db:+d}dB'
 
 
 def test_nothing_is_drawn_off_a_drawn_page_or_outside_global_settings(page):

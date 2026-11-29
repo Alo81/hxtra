@@ -20,6 +20,7 @@ TOP, TOP_STOCK = 0x28dcf5a8, bytes.fromhex('2de9 f041')          # (fb, view): G
 LIST, LIST_STOCK = 0x28dc566c, bytes.fromhex('2de9 f84f')        # (fb, fb): the list views' bottom half paint (the columns)
 
 COLS = 5                            # Knobs 1..3, the Lower Knob, the Upper Knob
+IN_LABELS = (b'Input L', b'Input R', b'Rtn L', b'Rtn R')     # 80 px a column: "Return L" in hx21_regular is 78 [verified on unit]
 LABEL_LEN, TITLE_LEN = 12, 24
 COUNTS = 4                          # encoder counts a step, as the stock step's (docs/research/m4/settings.md)
 GREY, WHITE, DIM, BAR = 0xb1b1b1, 0xffffff, 0x303030, 0x3fa9f5
@@ -33,7 +34,8 @@ def pages():
         out.append((b'Mixer: ' + name, [(f'output_mixer.{d}_{s}', lab) for (s, _), lab in zip(om.SOURCES, srcs)]
                     + [(f'output_mixer.{d}_level', b'Level')]))
     for (side, _), name in zip(im.SIDES, (b'In Block L', b'In Block R')):
-        out.append((b'Mixer: ' + name, [(f'input_mixer.{side}_{s}', lab) for s, lab in im.SOURCES] + [(None, b'')]))
+        out.append((b'Mixer: ' + name, [(f'input_mixer.{side}_{s}', lab) for (s, _), lab in zip(im.SOURCES, IN_LABELS)]
+                    + [(None, b'')]))
     return out
 
 

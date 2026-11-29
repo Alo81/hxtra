@@ -59,6 +59,7 @@ Before writing anything, read [conventions.md](conventions.md): the status tags,
 | note | covers | read it when |
 |---|---|---|
 | [features/io-mixer.md](features/io-mixer.md) | the I/O mixer: the Output Mixer as built (run-time levels, the knob on every jack), the Input block's readers, the Input and Split Mixers' design, the M4 side's plan (a Mixer block or page, MIDI through stock controllers, more settings room) | working on routing, levels or the phones |
+| [features/mixer-screen.md](features/mixer-screen.md) | the Mixer page: one Global Settings section whose pages HXtra draws itself, four sources on Knobs 1..3 and the Lower Knob, the output's level on the Upper Knob; taking events from the stock handler, drawing over the screen and giving it back | working on the mixer's screen, or drawing a page of your own |
 | [issue-plans.md](issue-plans.md) | a design and implementation plan for each open GitHub issue (2026-11-29) | picking up an issue |
 | [features/gr-meter.md](features/gr-meter.md) | the GR meter end to end: knobs, DSP wrapper, frame words, M4 drawing | working on the GR meter, or another DSP-measured display |
 | [features/gr-meter-log.md](features/gr-meter-log.md) | every GR meter image and its result, in order | checking whether an idea was already tried |

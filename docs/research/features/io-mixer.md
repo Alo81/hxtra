@@ -104,13 +104,19 @@ What the user asked for (2026-11-29): levels set on the unit, not at build time;
 - Stock MIDI receive (`0x28d9b89c`) keeps CC 0..3, 32 and 49..81 for global functions and sends every other CC to the controller lookup `0x28dde408` ([m4/footswitches.md](../m4/footswitches.md)).
 - **Lead: stock controllers can drive a setting** [verified offline: disassembly of `0x28dde408`'s cases].
   - A controller node (`0x28125d30 + 0xac + 0x48i`) of kind 1 (byte +0x28 = 1; kind 2 is a bypass) holds a halfword **setting ID** at +0x30.
-  - When its CC arrives, the code reads that setting's limits (`0x28e20280(id, rec)` at `0x28dde4fe`) and its class (`0x28e20250` at `0x28dde63e`). It scales the value as min + (max − min) × CC/127 (`vfma`), and calls `0x28dd79f0(…, id)` with it.
+  - When its CC arrives, the code (`0x28dde44a..0x28dde4d4`) reads that setting's limits (`0x28e20280(id, rec)` at `0x28dde4fe`) and scales the CC as min + (max − min) × CC/127 (`vfma`). For an int setting it converts the result to an int and adds the minimum (`0x28dde4a0`), into a `{type, value}` record.
+  - Then, for kind 1 (`0x28dde4b6`): `0x28e0f9d8(rec, out)`, `SETTINGS_CTX` (`0x28e007ec`), and the **stock setter** `0x28e1f8f4(ctx, id, out, 0xb)` at `0x28dde4cc`, one of `setting_ids.SETTERS`.
+  - The class function is read on the way too (`0x28dde63e`, `0x28dde756`).
   - So the firmware already has a "controller → global setting" path. [hypothesis] It's the Helix family's assignable globals, never offered on the Stomp's menus.
-  - **If `0x28dd79f0` reaches our engine** (or can be made to, through `hxtra_setting_set`), each mixer level is MIDI-controllable with no MIDI hook of our own: one kind-1 controller node per level, made at boot or from the Mixer page, with its CC. The page, the store and the DSP then follow the setting as on a knob turn.
+  - **The hook it needs is one call:**
+    - The stock setter refuses virtual IDs, which is why features store through `hxtra_setting_set`.
+    - Replace the BL at `0x28dde4cc` (`p.own_call`, as Label Color does) with a shim: a virtual ID goes to `virt_set` with the record's int, any other to `0x28e1f8f4` as before.
+    - Then every HXtra setting, the mixer's 24 levels included, is MIDI-controllable through stock controller nodes. The engine's store, save and repaint follow, and `um_changed` sends the level to the DSP as on a knob turn.
   - **To do:**
-    - Read `0x28dd79f0` and the node fields (+0x10 the controller, 8 = MIDI CC; +0x14 the CC; +0x1c/+0x24 min and max?).
-    - Learn how a kind-1 node is made (who writes +0x28 = 1), and whether nodes live in the preset (per preset!) or globally.
-    - Emulate a CC through `0x28dde408` onto a virtual ID.
+    - Learn how a kind-1 node is made (who writes +0x28 = 1, and +0x30) and whether the nodes live in the preset (per preset!) or globally.
+    - Make one for a virtual ID at boot, or from the Mixer page, with a CC.
+    - Emulate a CC through `0x28dde408` onto it in `m4emu`.
+    - Check that the field at +0x10 is 8 (MIDI CC) and +0x14 the CC, as for bypass nodes ([m4/footswitches.md](../m4/footswitches.md)).
 - **Fallback: our own hook.** A chain on the receive before `0x28dde408`: a CC in the Mixer's range sets that level's virtual setting (`hxtra_setting_set`) and stops there.
   - The range is a setting: Mixer CC = Off / a first CC. The 24 levels take that CC and the 23 after it, e.g. CC 82..105, past the globals and the long press's 20..24.
   - CC value v → step round(v × 73 / 127): 0 is −∞, 127 is +12 dB.

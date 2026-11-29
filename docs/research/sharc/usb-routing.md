@@ -188,7 +188,7 @@ How it was tested: the USB Monitor build (image `997d079e…`, boot usb-monitor-
 
   | output | writer | ch | call order in a block |
   |---|---|---|---|
-  | Main L (input 2) | `0x2aa8` (SP4A, port 5) | 1 (ch 0 is Main R) | 1st, 2nd (ch 0, ch 1) |
+  | Main L (input 2) | `0x2aa8` (SP4A, port 5) | 1 (ch 0 is Main R) **[refuted on unit, 2026-11-29: the Output Mixer, built on this row, had Main L/R and bus A's L/R swapped; Main L is ch 0. One Volt input recorded Main, so which jack it held decides this row]** | 1st, 2nd (ch 0, ch 1) |
   | Send L | `0x2aaa` (SP4B, port 6) | 0 | 3rd |
   | Send R | `0x2aaa` (SP4B, port 6) | 1 | 4th |
   | phones (one side; input 1) | `0x2aab` (SP6A, port 7) | 0 | 5th |

@@ -273,7 +273,8 @@ def test_click_resets_to_the_default(m4emu):
     e = Engine(m4emu)
     e.set(105, 2, 4)
     e.m.call(e.va('virt_click'), VIEW, 0, TABLE, 0)
-    assert e.container(105) == (2, 2) and [at for at, _ in e.m.log] == [MUTEX_LOCK, MUTEX_UNLOCK, CLICK_DONE]
+    assert e.container(105) == (2, 2) and [at for at, _ in e.m.log] == [MUTEX_LOCK, MUTEX_UNLOCK, CHANGED, CLICK_DONE]
+    assert e.m.calls(CHANGED)[0][:2] == (VIEW, 0xcc), 'a reset is a change: what hooks CHANGED (the mixer) hears it'
     e.m.log.clear()
     e.m.call(e.va('virt_click'), VIEW, 2, TABLE, 0)
     assert [at for at, _ in e.m.log] == [CLICK_STUB] and [e.m.reg(f'r{i}') for i in range(4)] == [VIEW, 2, TABLE, 0]

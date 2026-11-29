@@ -188,8 +188,13 @@ virt_click:                         @ the HXtra click, from its cave: r0 view, r
     ldrh.w r0, [r2, r5, lsl #1]
     bl find
     cbz r0, 1f
+    mov r6, r0
     ldrb r1, [r0, #6]
     bl store
+    ldr r0, [sp, #16]               @ the view: CHANGED(view, ID) as a turn calls it, so what hooks a change (usb_monitor.s
+    ldrh r1, [r6]                   @ um_changed) hears a reset too; the page repaint after CLICK_DONE follows
+    ldr r3, =CHANGED
+    blx r3
     pop {r5, r6, r7, lr}
     add sp, #16
     ldr r12, =CLICK_DONE

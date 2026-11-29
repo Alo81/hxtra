@@ -8,7 +8,8 @@
 // How: the Main writer's (0x2aa8) and the Send writer's (0x2aaa) wrappers keep their 16-sample inputs (X_MAIN, X_SEND); the
 // phones' writer (0x2aab), which runs last in a block (sharc/usb-routing.md, "Which writer is which"), notes the phones' level
 // (X_PH) and, after its ch 1, rewrites the jack words of each row in use (X_MIX): 32-bit fixed (FIX by 31), stride 2, clipped as
-// the stock writers clip. Main's ch 1 is Main L, the Send's ch 0 Send L [verified on unit]; the phones' ch 0 is taken as L
+// the stock writers clip. Main's ch 0 is Main L [verified on unit, 2026-11-29: the mixer's L/R came out swapped on Main and on
+// bus A with ch 1 taken as L], the Send's ch 0 Send L [verified on unit]; the phones' ch 0 is taken as L
 // [hypothesis]. The Volume knob turns every jack: bus A reaches the writers past Main's Level gains, so A carries Main's level
 // already, and B gets VOL_T (main_send.asm: Main's level this block) on Main, the Send and, in phones mode 1, the phones. In phones
 // mode 0 (X_PHM) the phones take their own level instead, A with Main's taken out (PH / VOL_T, at most 1); a row on the phones is
@@ -47,7 +48,7 @@ X_PT:     .space 1                      // the phones' level this block (linear)
 X_PHM:    .space 1                      // the phones' mode: 0 their own level (Headphones), 1 the knob, as Main
 X_I0:     .space 1
 X_SAVE:   .space 16
-X_A:      .space 32                     // bus A this block: the Main writer's input, ch 0 (Main R) then ch 1 (Main L)
+X_A:      .space 32                     // bus A this block: the Main writer's input, ch 0 (Main L) then ch 1 (Main R)
 X_B:      .space 32                     // bus B: the Send writer's input, ch 0 (Send L) then ch 1 (Send R)
 // a row, 10 words: the DM word holding its jack pair's buffer, its word in a frame (the channel), 1 when in use, its kind
 // (0 Main, 1 Send, 2 phones), its last A and B factors (the ramp), its four levels {A L, A R, B L, B R}
@@ -218,13 +219,13 @@ x_factors:
     R0 = R0 + R1;
     I1 = R0;                            // its channel's first word
     L1 = 0;
-    I0 = X_A;                           // A R at +0, A L +16, B L +32, B R +48
+    I0 = X_A;                           // A L at +0, A R +16, B L +32, B R +48
     LCNTR = 16, DO x_l UNTIL LCE;
       F2 = F2 + F6;
       F3 = F3 + F7;
       F0 = DM(16, I0);
-      F1 = DM(6, I5);
-      F0 = F0 * F1;                     // A L
+      F1 = DM(7, I5);
+      F0 = F0 * F1;                     // A R
       F1 = DM(32, I0);
       F4 = DM(8, I5);
       F1 = F1 * F4;                     // B L
@@ -234,8 +235,8 @@ x_factors:
       F1 = F1 + F4;                     // + B R
       F1 = F1 * F3;
       F4 = DM(I0, M4);
-      F5 = DM(7, I5);
-      F4 = F4 * F5;                     // A R
+      F5 = DM(6, I5);
+      F4 = F4 * F5;                     // A L
       F0 = F0 + F4;
       F0 = F0 * F2;
       F0 = F0 + F1;

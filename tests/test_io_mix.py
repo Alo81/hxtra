@@ -161,7 +161,7 @@ def block(dsp, a, b, phones=None, main_level=1.0, phones_level=1.0, phones_found
     s, syms = dsp
     send_code(s, syms, mode, mix)
     phones = phones or ([0.0] * 16, [0.0] * 16)
-    put(s, IN_MAIN, (a[1], a[0]))           # Main's ch 1 is L
+    put(s, IN_MAIN, a)                      # Main's ch 0 is L (on the unit, 2026-11-29)
     put(s, IN_SEND, b)
     put(s, IN_PHONES, phones)
     gain(s, syms, MAIN_GAIN, main_level, IN_MAIN)
@@ -173,7 +173,7 @@ def block(dsp, a, b, phones=None, main_level=1.0, phones_level=1.0, phones_found
     for ch in (0, 1):
         call(s, syms, 'ENTRY_2AAB', ch, IN_PHONES + 16 * ch)
     side = lambda base, ch: [round(unfix(s.rd(base + ch + 2 * k)), 5) for k in range(16)]
-    return {'main': (side(MAIN, 1), side(MAIN, 0)), 'send': (side(SEND, 0), side(SEND, 1)),
+    return {'main': (side(MAIN, 0), side(MAIN, 1)), 'send': (side(SEND, 0), side(SEND, 1)),
             'phones': (side(PHONES, 0), side(PHONES, 1))}
 
 

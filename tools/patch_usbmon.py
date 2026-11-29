@@ -76,7 +76,7 @@ def _hooks(text, on):
     return text.replace('//MIX ', '') if on else text
 
 
-MIX_JACKS = {'main_l': ('MAIN_BUF', 1, 0), 'main_r': ('MAIN_BUF', 0, 0), 'send_l': ('SEND_BUF', 0, 1),     # (its buffer's
+MIX_JACKS = {'main_l': ('MAIN_BUF', 0, 0), 'main_r': ('MAIN_BUF', 1, 0), 'send_l': ('SEND_BUF', 0, 1),     # (its buffer's
              'send_r': ('SEND_BUF', 1, 1), 'phones_l': ('PHONES_BUF', 0, 2), 'phones_r': ('PHONES_BUF', 1, 2)}      # word, ch, kind)
 
 

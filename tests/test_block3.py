@@ -129,11 +129,11 @@ def test_build_py_kernel_takes_the_slot_count():
 # ---- whole builds with each slot count, pinned as tests/test_firmware.py pins the default one
 
 SLOTS_BUILT_MD5 = {
-    'HX_NAM_SLOTS=1 HX_GR HX_CLICK HX_FX_GATE': '6ded235936dab049eb6e25fd3d92b887',
-    'HX_NAM_SLOTS=0 HX_GR HX_CLICK HX_FX_GATE HX_REAL_NAMES': '1fb6fe4d415542523f993e7206a60424',     # no NAM A2 Lite: no kernel, patch_menu.py on the stock image
-    'HX_NAM_SLOTS=0 HX_GR HX_FX_GATE': 'b36359b456bbfaac5d5af50775668cf7',               # no add-model before patch_comp: its strings grow at the tail
-    'HX_NAM_SLOTS=0 HX_GR HX_GATE_SC': 'fb1c893834d3deccd943420a0ebe8bec',
-    'HX_NAM_SLOTS=0 HX_FX_GATE HX_GATE_SC': '389dd4985d1234eca9b2b6022be112a9',      # patch_sidechain.py's strings, after patch_gate.py's
+    'HX_NAM_SLOTS=1 HX_GR HX_CLICK HX_FX_GATE': 'a93e8804681deb9c5b7ab399fcafc116',
+    'HX_NAM_SLOTS=0 HX_GR HX_CLICK HX_FX_GATE HX_REAL_NAMES': '7b51cef52491deb8709b0ad32b26103e',     # no NAM A2 Lite: no kernel, patch_menu.py on the stock image
+    'HX_NAM_SLOTS=0 HX_GR HX_FX_GATE': '4ebf4cdf5adfd0c397ad59169480b2b0',               # no add-model before patch_comp: its strings grow at the tail
+    'HX_NAM_SLOTS=0 HX_GR HX_GATE_SC': '3bf0b84e191170205017438fc4bbde12',
+    'HX_NAM_SLOTS=0 HX_FX_GATE HX_GATE_SC': '0048d2b72fd23aa4142469093a9774a5',      # patch_sidechain.py's strings, after patch_gate.py's
 }
 
 

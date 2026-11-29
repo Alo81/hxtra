@@ -61,6 +61,9 @@ def build(spec):
     for k, v in subs:
         src, n = re.subn(r'(\.equ %s,\s*)0x[0-9a-fA-F]+' % k, r'\g<1>%#x' % v, src)
         assert n == 1, k
+    ret = '    I12 = DM(M7, I6);\n    JUMP (M14, I12) (DB);\n    NOP;\n    RFRAME;'
+    assert ret in src
+    src = src.replace(ret, '    RTS;')     # the C return needs the caller's frame (as tests/test_gate.py)
     src += ''.join(stand_in(a, out) for a, out in WRITERS.values())
     src += f"""
 .section pm {CTRL:#x}
@@ -232,3 +235,86 @@ def test_the_spec_is_checked():
 def test_without_the_mixer_the_code_is_as_before():
     plain = pu.dsp_asm(0xe7a00, 0xe5000, {})
     assert 'X_MIX' not in plain and 'CALL X_' not in plain.replace('//MIX    CALL X_', '')
+
+
+def set_level(s, syms, code):
+    """A level code as the M4 sends it, on USB Input Trim through the gain's control function; the gain must not see it."""
+    s.wr(TRIM_SEEN, 0xdead)
+    s.wr(CODE, f2u(code))
+    s.u[4], s.u[8], s.u[12], s.u[3] = 1, CODE, 0x6300, 0x1234
+    s.call(syms['X_CTRL'])
+    assert s.rd(TRIM_SEEN) == 0xdead and s.u[3] == 0x1234
+
+
+def row_levels(s, syms, dest):
+    base = syms['X_ROWS'] + 10 * pu.MIX_DESTS.index(dest) + 6
+    return [u2f(s.rd(base + k)) for k in range(4)]
+
+
+def test_with_no_rows_the_mixer_routes_as_stock():
+    dsp = build('1')
+    block(dsp, (AL, AR), (BL, BR))
+    out = block(dsp, (AL, AR), (BL, BR))
+    assert near(out['main'][0], AL) and near(out['main'][1], AR)
+    assert near(out['send'][0], BL) and near(out['send'][1], BR)
+    assert near(out['phones'][0], AL) and near(out['phones'][1], AR)
+
+
+def test_a_level_code_sets_one_level():
+    s, syms = build('1')
+    for db in (-60, -6, 0, 12):
+        set_level(s, syms, pu.level_code('send_l', 'a_r', db))
+        assert row_levels(s, syms, "send_l") == pytest.approx([0, 10 ** (db / 20), 1, 0], rel=1e-3)
+    set_level(s, syms, pu.level_code('send_l', 'b_l', None))
+    assert row_levels(s, syms, 'send_l')[2] == 0.0
+    assert row_levels(s, syms, 'main_l') == [1, 0, 0, 0] and row_levels(s, syms, 'phones_r') == [0, 1, 0, 0]
+
+
+def test_every_crosspoint_has_its_own_code():
+    codes = {pu.level_code(d, src, 0) for d in pu.MIX_DESTS for src in pu.MIX_SOURCES}
+    assert len(codes) == 24 and max(codes) < 2 ** 24 and pu.phones_code(True) not in codes
+    for bad in (-61, 13, 0.5):
+        with pytest.raises(ValueError):
+            pu.level_code('main_l', 'a_l', bad)
+
+
+def test_merged_paths_reach_every_jack_at_run_time():
+    # paths A and B merged before the Output: all on bus A, sent to Main, the Send and the phones at once
+    dsp = build('1')
+    s, syms = dsp
+    for d in pu.MIX_DESTS:
+        side = d.split('_')[1]
+        for src in pu.MIX_SOURCES:
+            set_level(s, syms, pu.level_code(d, src, 0 if src == 'a_' + side else None))
+    block(dsp, (AL, AR), ([0.0] * 16, [0.0] * 16))
+    out = block(dsp, (AL, AR), ([0.0] * 16, [0.0] * 16))
+    for jack in ('main', 'send', 'phones'):
+        assert near(out[jack][0], AL) and near(out[jack][1], AR)
+
+
+def test_the_knob_turns_every_jack():
+    dsp = build('main_l=b_l;send_l=b_l,a_l;phones_l=b_l')
+    s, syms = dsp
+    set_level(s, syms, pu.phones_code(True))
+    block(dsp, (AL, AR), (BL, BR), main_level=0.5, phones_level=0.25)
+    out = block(dsp, (AL, AR), (BL, BR), main_level=0.5, phones_level=0.25)
+    assert near(out['main'][0], [x * 0.5 for x in BL])
+    assert near(out['send'][0], [a + 0.5 * b for a, b in zip(AL, BL)])      # A has the knob in it already
+    assert near(out['phones'][0], [x * 0.5 for x in BL])                    # on the knob: the Headphones level not used
+
+
+def test_the_phones_mode_goes_back_to_their_own_level():
+    dsp = build('phones_l=b_l')
+    s, syms = dsp
+    set_level(s, syms, pu.phones_code(True))
+    set_level(s, syms, pu.phones_code(False))
+    block(dsp, (AL, AR), (BL, BR), main_level=0.5, phones_level=0.25)
+    out = block(dsp, (AL, AR), (BL, BR), main_level=0.5, phones_level=0.25)
+    assert near(out['phones'][0], [x * 0.25 for x in BL])
+
+
+def test_a_level_code_leaves_the_mode_and_the_mixer_bit():
+    s, syms = build('1')
+    send_code(s, syms, 3, 1)
+    set_level(s, syms, pu.level_code('main_l', 'a_l', -6))
+    assert s.rd(syms['X_ON']) == 1 and s.rd(syms['USB_MODE']) == 3

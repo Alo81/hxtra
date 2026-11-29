@@ -76,13 +76,33 @@ MIX_JACKS = {'main_l': ('MAIN_BUF', 1, 0), 'main_r': ('MAIN_BUF', 0, 0), 'send_l
              'send_r': ('SEND_BUF', 1, 1), 'phones_l': ('PHONES_BUF', 0, 2), 'phones_r': ('PHONES_BUF', 1, 2)}      # word, ch, kind)
 
 
+# the rows' first levels for a jack HX_IO_MIX doesn't name: stock routing (Main and the phones from A, the Send from B)
+MIX_STOCK = {'main_l': (1, 0, 0, 0), 'main_r': (0, 1, 0, 0), 'send_l': (0, 0, 1, 0), 'send_r': (0, 0, 0, 1),
+             'phones_l': (1, 0, 0, 0), 'phones_r': (0, 1, 0, 0)}
+LEVEL_BASE, STEP_0DB, STEPS = 1000000, 61, 74       # io_mix.asm's level codes: step 0 silence, n > 0 n - 61 dB (-60..+12)
+PHONES_MODE = len(MIX_DESTS) * len(MIX_SOURCES)     # the crosspoint whose step is the phones' mode: 0 Headphones, 1 the knob
+
+
+def level_code(dest, src, db):
+    """The value on USB Input Trim that sets one level at run time (io_mix.asm xc_lvl): db None for silence, else -60..+12 whole."""
+    step = 0 if db is None else int(db) + STEP_0DB
+    if not (db is None or (db == int(db) and 0 < step < STEPS)):
+        raise ValueError(f'a level is None or a whole dB -60..+12, not {db!r}')
+    return LEVEL_BASE + 128 * (MIX_DESTS.index(dest) * len(MIX_SOURCES) + MIX_SOURCES.index(src)) + step
+
+
+def phones_code(knob):
+    """The value that sets the phones' mode: on the knob as Main (True), or their own Headphones level (False)."""
+    return LEVEL_BASE + 128 * PHONES_MODE + int(bool(knob))
+
+
 def _mix_text(rows):
-    """io_mix.asm with its rows' records (io_mix.asm, X_ROWS) for rows."""
+    """io_mix.asm with its rows' records (io_mix.asm, X_ROWS) for rows: every row in use, stock routing where rows has none."""
     recs = []
     for d in MIX_DESTS:
         buf, ch, kind = MIX_JACKS[d]
-        recs.append(f'    .word {buf}, {ch}, {int(d in rows)}, {kind}, 0, 0\n'
-                    f'    .float {", ".join(repr(float(x)) for x in rows.get(d, (0.0,) * 4))}')
+        recs.append(f'    .word {buf}, {ch}, 1, {kind}, 0, 0\n'
+                    f'    .float {", ".join(repr(float(x)) for x in rows.get(d, MIX_STOCK[d]))}')
     return open(MIX_ASM).read().replace('XM_ROWS', '\n'.join(recs))
 
 

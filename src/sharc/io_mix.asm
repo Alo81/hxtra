@@ -2,16 +2,18 @@
 // phones) plays its own mix of the two buses the paths end in: A, the Main bus (path A's Output on Main L/R; USB 1/2's playback
 // is in it too), and B, the Send bus (path B's Output on Send; Send and FX Loop blocks' sends and USB 3/4's playback are in it).
 // Each of the six jack channels is a row of four levels, {A L, A R, B L, B R}, linear, in its record at X_ROWS; a row not in use
-// is left as the stock writer wrote it. tools/patch_usbmon.py sets the rows from HX_IO_MIX at build time.
+// is left as the stock writer wrote it. tools/patch_usbmon.py sets the rows' first levels from HX_IO_MIX at build time (with
+// HX_IO_MIX=1, stock routing: Main and the phones from A, the Send from B); the M4 changes each level at run time with a level
+// code (X_CTRL, xc_lvl).
 // How: the Main writer's (0x2aa8) and the Send writer's (0x2aaa) wrappers keep their 16-sample inputs (X_MAIN, X_SEND); the
 // phones' writer (0x2aab), which runs last in a block (sharc/usb-routing.md, "Which writer is which"), notes the phones' level
 // (X_PH) and, after its ch 1, rewrites the jack words of each row in use (X_MIX): 32-bit fixed (FIX by 31), stride 2, clipped as
 // the stock writers clip. Main's ch 1 is Main L, the Send's ch 0 Send L [verified on unit]; the phones' ch 0 is taken as L
-// [hypothesis]. The Volume knob: bus A reaches the writers past Main's Level gains, so A carries Main's level already; B gets
-// VOL_T (main_send.asm: Main's level this block) on the Main jacks, nothing on the Send jacks (as stock: the knob is not on the
-// Send), and on the phones both get the phones' level, A with Main's taken out (PH / VOL_T, at most 1). A row on the phones is
-// used only in a block where the phones' level was found (the Level gain that ran last before a phones writer wrote its input,
-// as main_send.asm finds Main's); otherwise the phones stay stock. Every level change ramps over the block.
+// [hypothesis]. The Volume knob turns every jack: bus A reaches the writers past Main's Level gains, so A carries Main's level
+// already, and B gets VOL_T (main_send.asm: Main's level this block) on Main, the Send and, in phones mode 1, the phones. In phones
+// mode 0 (X_PHM) the phones take their own level instead, A with Main's taken out (PH / VOL_T, at most 1); a row on the phones is
+// then used only in a block where the phones' level was found (the Level gain that ran last before a phones writer wrote its
+// input, as main_send.asm finds Main's), and otherwise the phones stay stock. Every level change ramps over the block.
 // The mode word: the M4 adds MIX_CODE * 1000 to Path A Out's code while Mixer is On; X_CTRL takes it off into X_ON and hands the
 // rest to CTRL_80 (usb_monitor.asm).
 // tools/patch_usbmon.py appends it after main_send.asm (whose S_I1, G_I0, G_I2, VOL_T and the .equs of both it uses), with its
@@ -22,11 +24,22 @@
 .equ MIX_MIN, 0x4682A000                // 16720.0: a code with Mixer On (17000 + 1000 * mode + trim, the trim -60..+18)
 .equ MIX_STEP, 0x467A0000               // 16000.0
 .equ TINY, 0x35800000                   // 2^-20: Main's level under it counts as none, and the phones' A ratio as 1
+.equ LVL_MIN, 0x497423F8                // 999999.5: a level code, 1000000 + 128 * crosspoint + step (tools/patch_usbmon.py level_code)
+.equ LVL_BASE, 0x49742400               // 1000000.0
+.equ N_XP, 24                           // crosspoints: 6 rows of 4 sources; crosspoint N_XP is the phones' mode (step 0 or 1)
+.equ STEP_0DB, 61                       // step n > 0 is n - 61 dB: -60..+12; step 0 is silence
+.equ DB2LOG2, 0x3E2A1499                // 1 / 6.0206: dB to powers of 2
+.equ P1, 0x3F317218                     // 2^f ~ 1 + f (P1 + f (P2 + f P3)) for -1 < f <= 0 (fx_gate.asm's)
+.equ P2, 0x3E75FDF0
+.equ P3, 0x3D635847
+.equ ONE, 0x3F800000
+.equ TWO, 0x40000000
 
 .section dm XM_DM_BASE
 X_ON:     .space 1                      // the Mixer setting: 1 On
 X_PHOK:   .space 1                      // 1 when this block's phones' level was found
 X_PT:     .space 1                      // the phones' level this block (linear)
+X_PHM:    .space 1                      // the phones' mode: 0 their own level (Headphones), 1 the knob, as Main
 X_I0:     .space 1
 X_SAVE:   .space 16
 X_A:      .space 32                     // bus A this block: the Main writer's input, ch 0 (Main R) then ch 1 (Main L)
@@ -141,18 +154,17 @@ x_rowloop:
     R0 = DM(2, I5);
     R0 = PASS R0;
     IF EQ JUMP x_next;                  // not in use: as the stock writer left it
-    // the row's factors: F2 for A, F3 for B (Main: 1, VOL_T; Send: 1, 1; phones: min(PT / VOL_T, 1), PT)
+    // the row's factors: F2 for A, F3 for B. The knob on every jack: A carries Main's level already, B gets VOL_T (Main, Send,
+    // and the phones in mode 1); the phones in mode 0: min(PT / VOL_T, 1), PT
     R2 = UNITY;
-    R3 = UNITY;
-    R0 = DM(3, I5);
-    R0 = PASS R0;
-    IF NE JUMP x_notmain;
     F3 = DM(VOL_T);
-    JUMP x_factors;
-x_notmain:
-    R1 = 1;
+    R0 = DM(3, I5);
+    R1 = 2;
     COMP(R0, R1);
-    IF EQ JUMP x_factors;
+    IF NE JUMP x_factors;               // Main or Send
+    R0 = DM(X_PHM);
+    R0 = PASS R0;
+    IF NE JUMP x_factors;               // the phones on the knob, as Main
     R0 = DM(X_PHOK);
     R0 = PASS R0;
     IF EQ JUMP x_next;                  // no phones' level this block: the phones stay stock
@@ -233,6 +245,9 @@ X_CTRL:                                 // the Level gain's control function (pi
     IF NE JUMP CTRL_80;
     I4 = R8;
     R0 = DM(0, I4);
+    R2 = LVL_MIN;
+    COMP(F0, F2);
+    IF GE JUMP xc_lvl;                  // a level, kept here: the gain never sees it
     R2 = CODE_MIN;
     COMP(F0, F2);
     IF LE JUMP CTRL_80;                 // not ours: as it came
@@ -247,3 +262,66 @@ X_CTRL:                                 // the Level gain's control function (pi
 xc_set:
     DM(X_ON) = R1;
     JUMP CTRL_80;
+
+xc_lvl:                                 // F0 the code: 1000000 + 128 * crosspoint + step; C scratch only (R0, R1, R2, R8, R12, I4)
+    R2 = LVL_BASE;
+    F0 = F0 - F2;
+    R2 = HALF;
+    F0 = F0 + F2;
+    R0 = TRUNC F0;
+    R1 = 127;
+    R8 = R0 AND R1;                     // the step
+    R0 = LSHIFT R0 BY -7;               // the crosspoint
+    R1 = N_XP;
+    COMP(R0, R1);
+    IF GT JUMP xc_ret;                  // none of ours
+    IF EQ JUMP xc_phm;
+    R1 = 3;
+    R12 = R0 AND R1;                    // its source
+    R0 = LSHIFT R0 BY -2;               // its row: X_ROWS + 10 row + 6 + source
+    R1 = R0 + R0;
+    R0 = LSHIFT R0 BY 3;
+    R0 = R0 + R1;
+    R0 = R0 + R12;
+    R1 = X_ROWS + 6;
+    R0 = R0 + R1;
+    I4 = R0;
+    R0 = PASS R8;
+    IF EQ JUMP xc_put;                  // step 0: silence (0.0)
+    R1 = STEP_0DB;
+    R8 = R8 - R1;
+    F1 = FLOAT R8;                      // dB, -60..+12
+    R2 = DB2LOG2;
+    F1 = F1 * F2;
+    R2 = TWO;
+    F1 = F1 - F2;                       // log2 less 2, at most 0
+    R2 = HALF;
+    F2 = F1 - F2;
+    R0 = TRUNC F2;                      // n, so that f = x - n is in [-0.5, 0.5], where the series is within 0.1 %
+    F2 = FLOAT R0;
+    F1 = F1 - F2;
+    R2 = P3;
+    F2 = F1 * F2;
+    R12 = P2;
+    F2 = F2 + F12;
+    F2 = F1 * F2;
+    R12 = P1;
+    F2 = F2 + F12;
+    F2 = F1 * F2;
+    R12 = ONE;
+    F2 = F2 + F12;
+    R1 = 2;
+    R0 = R0 + R1;
+    F2 = SCALB F2 BY R0;
+    R0 = PASS R2;
+xc_put:
+    DM(0, I4) = R0;
+    JUMP xc_ret;
+xc_phm:
+    DM(X_PHM) = R8;
+xc_ret:
+    R0 = 0;
+    I12 = DM(M7, I6);
+    JUMP (M14, I12) (DB);
+    NOP;
+    RFRAME;

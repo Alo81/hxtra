@@ -26,6 +26,10 @@
 .equ LEVEL_MAX, SETTING_OUTPUT_MIXER_MAIN_L_A_L_MAX
 .equ LEVEL_BASE, 1000000            @ patch_usbmon.LEVEL_BASE
 .equ FLOAT, 3                       @ a float {type, value}, as a stored trim comes
+.equ CONTROLLERS_CC, 0x28dde409      @ (table, 8, cc, float value): every controller assignment on that CC
+.if LEVEL_MAX != 73
+.error "um_steps is LEVEL_MAX"
+.endif
 .if SETTING_OUTPUT_MIXER_PHONES_R_B_R - LEVEL_FIRST != N_LEVELS - 1
 .error "the Output Mixer levels' IDs are not consecutive"
 .endif
@@ -248,6 +252,54 @@ um_defaults:                        @ each level's default, as hxtra_setting_get
 .irp k, MAIN_L_A_L, MAIN_L_A_R, MAIN_L_B_L, MAIN_L_B_R, MAIN_R_A_L, MAIN_R_A_R, MAIN_R_B_L, MAIN_R_B_R, SEND_L_A_L, SEND_L_A_R, SEND_L_B_L, SEND_L_B_R, SEND_R_A_L, SEND_R_A_R, SEND_R_B_L, SEND_R_B_R, PHONES_L_A_L, PHONES_L_A_R, PHONES_L_B_L, PHONES_L_B_R, PHONES_R_A_L, PHONES_R_A_R, PHONES_R_B_L, PHONES_R_B_R
     .byte SETTING_OUTPUT_MIXER_\k\()_DEFAULT
 .endr
+
+.thumb_func
+um_midi:                            @ owns MIDI receive's call at 0x28d9b91a of CONTROLLERS_CC(table, 8, cc, value / 127.0): a CC in the
+    push {r0-r6, lr}                @ Mixer's window sets its level and sends path A again, as a turn; any other goes on to the stock
+    mov r4, r2
+    mov r5, r3
+    movs r0, #SETTING_OUTPUT_MIXER_CC
+    movs r1, #SETTING_OUTPUT_MIXER_CC_MAX
+    movs r2, #SETTING_OUTPUT_MIXER_CC_DEFAULT
+    bl hxtra_setting_get
+    cbz r0, um_midi_stock           @ Off
+    adr r1, um_cc_first
+    ldrb r1, [r1, r0]
+    subs r6, r4, r1
+    cmp r6, #N_LEVELS - 1
+    bhi um_midi_stock               @ outside the window (below it too: unsigned)
+    vmov s0, r5
+    vldr s1, um_steps
+    vmul.f32 s0, s0, s1
+    vldr s1, um_half
+    vadd.f32 s0, s0, s1
+    vcvt.u32.f32 s0, s0             @ round(value * 73): CC 0 Off, 127 +12 dB
+    vmov r1, s0
+    cmp r1, #LEVEL_MAX
+    it hi
+    movhi r1, #LEVEL_MAX
+    add.w r0, r6, #LEVEL_FIRST
+    bl hxtra_setting_set
+    adr r2, um_sent
+    movs r3, #0xff
+    strb r3, [r2, #1]
+    bl um_apply
+    add sp, #16
+    pop {r4-r6, pc}
+um_midi_stock:
+    pop {r0-r6, lr}
+    ldr.w r12, =CONTROLLERS_CC
+    bx r12
+
+HXTRA_SETTING_SET
+
+.p2align 2
+um_steps:
+    .float 73.0                     @ LEVEL_MAX
+um_half:
+    .float 0.5
+um_cc_first:                        @ by the setting's value: the window's first CC (output_mixer.CC_FIRST)
+    .byte 0, 82, 104
 .p2align 1
 .else
 .set um_code, um_setting            @ no Output Mixer: the code is the setting, and the module is as before it

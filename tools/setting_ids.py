@@ -105,6 +105,7 @@ VIRTUAL = (   # (virtual ID, container ID, first bit, bits, the '<feature>.<key>
     (0xfc, 120, 0, 7, 'output_mixer.phones_r_a_r', ''),
     (0xfd, 120, 7, 7, 'output_mixer.phones_r_b_l', ''),
     (0xfe, 120, 14, 7, 'output_mixer.phones_r_b_r', ''),
+    (0xff, 132, 0, 2, 'output_mixer.cc', ''),
 )
 
 

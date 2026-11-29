@@ -21,8 +21,12 @@ STEP_0DB, STEPS = 61, 74            # patch_usbmon.STEP_0DB, STEPS: value n is n
 VALUES = (b'Off',) + tuple(b'%+d dB' % (n - STEP_0DB) if n != STEP_0DB else b'0 dB' for n in range(1, STEPS))
 STOCK = {'main_l': 'a_l', 'main_r': 'a_r', 'send_l': 'b_l', 'send_r': 'b_r', 'phones_l': 'a_l', 'phones_r': 'a_r'}   # MIX_STOCK
 
+# MIDI: Off, or the first of 24 consecutive CCs, one a level in SETTINGS order, its value 0..127 scaled to Off..+12 dB. MIDI receive
+# keeps 0..3, 32 and 49..81 for global functions, and long press drives 20..24 (FS6..FS10), so the 24-CC windows are 82.. and 104..
+CC_FIRST = (None, 82, 104)
 SETTINGS = tuple(Setting(f'{d}_{s}', head + b'\n' + tail, VALUES, default=STEP_0DB if STOCK[d] == s else 0)
-                 for d, head in DESTS for s, tail in SOURCES)
+                 for d, head in DESTS for s, tail in SOURCES) + (
+    Setting('cc', b'Mixer\nMIDI CCs', (b'Off',) + tuple(b'CC %d-%d' % (c, c + 23) for c in CC_FIRST[1:])),)
 
 
 def apply(p):

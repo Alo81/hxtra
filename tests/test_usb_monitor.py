@@ -398,6 +398,8 @@ def test_each_stock_setter_sends_the_trim_as_it_stores_it(m4emu, setter):
 MIX_ID = IDS['io_mixer.on']
 LEVEL_IDS = [IDS[f'output_mixer.{d}_{x}'] for d in usbmon.MIX_DESTS for x in usbmon.MIX_SOURCES]
 LEVEL_DEFAULTS = [om.SETTINGS[i].default for i in range(24)]
+CC_ID = IDS['output_mixer.cc']
+VSET, CONTROLLERS_CC = 0x28e90000, 0x28dde408
 
 
 class MixMonitor(Monitor):
@@ -405,7 +407,8 @@ class MixMonitor(Monitor):
 
     def __init__(self, m4emu):
         if 'mix' not in _code:
-            _code['mix'] = m4emu.assemble('src/m4/usb_monitor.s', MODS, IDS, inc={'io_mix.inc': '.equ IO_MIX, 1\n'})
+            _code['mix'] = m4emu.assemble('src/m4/usb_monitor.s', MODS, IDS, virt_set=VSET,
+                                          inc={'io_mix.inc': '.equ IO_MIX, 1\n'})
         saved, _code['um'] = _code.get('um'), _code['mix']
         try:
             super().__init__(m4emu)
@@ -414,12 +417,36 @@ class MixMonitor(Monitor):
                 del _code['um']
             else:
                 _code['um'] = saved
+        self.stored, self.cc = [], None
+        self.m.stub(VSET, self.vset)
+        self.m.stub(CONTROLLERS_CC)
+
+    def vset(self, m):
+        pid, value = m.reg('r0'), m.reg('r1')
+        self.stored.append((pid, value))
+        if pid in LEVEL_IDS:
+            self.levels = {**self.levels, LEVEL_IDS.index(pid): value}
+        m.reg('r0', 0)
+
+    def midi(self, cc, value):
+        """MIDI receive's call of CONTROLLERS_CC(table, 8, cc, value / 127.0) through um_midi -> its SET_OUTPUT calls."""
+        f = struct.unpack('<I', struct.pack('<f', value / 127.0))[0]
+        before = len(self.m.calls(SET_OUTPUT))
+        self.m.call(MOD + self.sym['um_midi'], 0x28125d30, 8, cc, f)
+        return [tuple(c[:3]) for c in self.m.calls(SET_OUTPUT)[before:]]
 
     mix = None
     levels = {}                         # crosspoint -> what GET_VALUE answers for that level (absent: unset)
 
     def get_value(self, m):
         pid = m.reg('r0')
+        if pid == CC_ID:
+            if self.cc is None:
+                m.reg('r0', -1)
+            else:
+                m.write(m.reg('r1'), struct.pack('<II', 2, self.cc))
+                m.reg('r0', 0)
+            return
         if pid in LEVEL_IDS:
             xp = LEVEL_IDS.index(pid)
             if xp not in self.levels:
@@ -494,7 +521,7 @@ def test_the_mixer_needs_usb_monitoring():
 
 def test_the_levels_are_24_consecutive_ids_in_the_mixers_row_order_with_stock_routing_as_their_defaults():
     assert LEVEL_IDS == list(range(LEVEL_IDS[0], LEVEL_IDS[0] + 24)) and LEVEL_IDS[-1] <= 0xff     # um_changed's range check
-    assert [s.key for s in om.SETTINGS] == [f'{d}_{x}' for d in usbmon.MIX_DESTS for x in usbmon.MIX_SOURCES]
+    assert [s.key for s in om.SETTINGS[:24]] == [f'{d}_{x}' for d in usbmon.MIX_DESTS for x in usbmon.MIX_SOURCES]
     assert (om.STEP_0DB, om.STEPS) == (usbmon.STEP_0DB, usbmon.STEPS)
     for d in usbmon.MIX_DESTS:
         for i, x in enumerate(usbmon.MIX_SOURCES):
@@ -538,3 +565,61 @@ def test_a_level_turn_sends_path_a_again(mix):
 def test_without_the_mixer_a_level_turn_is_ignored(mon):
     mon.send(CTX, APP, 0, MAIN)
     assert mon.apply('um_changed', 0x3333, LEVEL_IDS[0]) == [] and mon.events == ['destination', 'mode']
+
+
+def test_midi_ccs_are_off_by_default_and_go_on_to_the_controllers(mix):
+    mix.send(CTX, APP, 0, MAIN)
+    for cc in (82, 93, 105, 104, 127, 20):
+        assert mix.midi(cc, 100) == []
+        assert tuple(mix.m.calls(CONTROLLERS_CC)[-1])[:3] == (0x28125d30, 8, cc), 'the stock call, as it came'
+    assert mix.stored == []
+
+
+@pytest.mark.parametrize('setting, first', [(1, 82), (2, 104)])
+def test_a_cc_in_the_mixers_window_sets_its_level_and_sends_path_a_again(mix, setting, first):
+    assert om.CC_FIRST[setting] == first
+    mix.mix, mix.cc = 1, setting
+    mix.send(CTX, APP, 0, MAIN)
+    stock = len(mix.m.calls(CONTROLLERS_CC))
+    for xp, value, step in ((0, 127, 73), (23, 0, 0), (9, 106, 61), (5, 1, 1), (12, 64, 37)):
+        assert mix.midi(first + xp, value) == [(0x2844adcc, 9, MAIN)], (xp, value)
+        assert mix.stored[-1] == (LEVEL_IDS[xp], step), (xp, value)
+        mix.send(CTX, APP, 0, MAIN)
+        assert mix.sent[-24 + xp] == (3, xp, step)
+    assert len(mix.m.calls(CONTROLLERS_CC)) == stock, "a level CC is the mixer's alone"
+    for cc in (first - 1, first + 24):
+        assert mix.midi(cc, 127) == [] and tuple(mix.m.calls(CONTROLLERS_CC)[-1])[2] == cc
+
+
+@pytest.mark.parametrize('mixer', [True, False])
+def test_the_midi_hook_is_built_with_the_mixer_alone(mixer):
+    owned = []
+
+    class Hook:
+        stock = 0x28df5761
+
+        def to(self, x):
+            pass
+
+    class P:
+        values = {'usb_monitor': {}, **({'io_mixer': {}} if mixer else {})}
+
+        def own_entry(self, *a):
+            return Hook()
+
+        def module(self, *a, **k):
+            return {n: 0x28e60000 for n in ('um_send', 'um_changed', 'um_page', 'um_midi')}
+
+        def chain_entry(self, *a, **k):
+            pass
+
+        def next(self):
+            return 0x28e61000
+
+        def add(self, b):
+            return 0x28e61000
+
+        def own_call(self, site, stock, what, handler):
+            owned.append((site, stock))
+    um.apply(P())
+    assert owned == ([(0x28d9b91a, 0x28dde408)] if mixer else [])

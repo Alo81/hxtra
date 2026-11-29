@@ -26,12 +26,17 @@ PAGE = 0x28dce854                   # (view): the Global Settings page repaint, 
 PAGE_STOCK = bytes.fromhex('2de9 f047')             # push.w {r4-r10, lr}
 
 
+MIDI_CC_CALL, CONTROLLERS_CC = 0x28d9b91a, 0x28dde408     # MIDI receive's one call for a CC not kept for a global function
+
+
 def apply(p):
     hook = p.own_entry(SEND_FN, SEND_FN_STOCK, 'the send of a path\'s destination to the DSP')
     mixer = 'io_mixer' in p.values     # tools/features/io_mixer.py: its setting rides in the mode code
     m = p.module('src/m4/usb_monitor.s', inc={'io_mix.inc': f'.equ IO_MIX, {int(mixer)}\n'})
     p.chain_entry(CHANGED, CHANGED_STOCK, after=m['um_changed'])
     p.chain_entry(PAGE, PAGE_STOCK, after=m['um_page'])
+    if mixer:                       # the Output Mixer's MIDI CCs (tools/features/output_mixer.py)
+        p.own_call(MIDI_CC_CALL, CONTROLLERS_CC, "MIDI receive's CC to the controller assignments", m['um_midi'])
     a = pm.Asm(p.next())
     a.movw_movt(12, hook.stock | 1)
     a.bw(m['um_send'])

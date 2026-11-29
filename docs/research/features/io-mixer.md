@@ -139,17 +139,18 @@ The user first pictured the mixer as options on the presets' IN and OUT blocks. 
   - the block's own Edit view as the Mixer page: no settings IDs and no container bits at all, and no custom page code.
 - **What it costs:**
   - one of the 8 free preset IDs, about 46 KB of Entry 0, about 15 KB of Entry 4 and 3,250 Blob 0 words ([resource-limits.md](../resource-limits.md));
-  - **Entry 3, the tight one:** only 1..11 KB is left, about 1 KB of knobs per model. 24 levels may be too many for one model. Options:
-    - two blocks (Mixer A for bus A's 12 levels, Mixer B for bus B's);
-    - 12 knobs, one per jack and source pair, with L and R tied as a stereo pair;
-    - fewer: 6 jack levels plus a source select per jack.
+  - **Entry 3** [verified offline, 2026-11-29: `fx_block.add_block` from PR #223's branch on the stock image, float knobs]:
+    - A first model costs +49,716 bytes with 1 knob, +49,924 with 5, +50,288 with 12 and +50,912 with 24. That's **52 bytes a knob**; most of the rest is add-model's copy of the string section and model table to the tail, which `fx_block` moves back home, so it's paid once per image.
+    - So 24 knobs add about 1.2 KB over a 1-knob model, inside the 1..11 KB left past the default build ([resource-limits.md](../resource-limits.md)) unless other new models take it first.
+    - Stock models have up to 43 knobs (`HD2_SynthSubtractiveStereo`; `HD2_Synth3NoteGeneratorStereo` has 24), so 24 is an ordinary count.
+  - **How the block reaches the mixer:** the block's kernel (its own primitive, as #223's) copies its 24 levels from its own DM (`DM(pid, I0)`) into `X_ROWS` each block. A block not seen for some blocks (a preset without it) returns the rows to stock routing. With two Mixer blocks in a preset, the last to run wins. No control function or code word is needed.
   - DSP time: a pass-through costs about nothing.
   - HX Edit drops the block from a preset it saves, as it drops NAM. The unit keeps it.
 - **A preset without the block:** the mixer keeps stock routing (the default rows), or the global levels, if both are built. Decide.
 - **Recommendation:**
   - Option B fits the asks (per preset, MIDI, on the blocks) better than the Global Settings page, and avoids the settings-room problem.
   - The global page (Option 1 above) needs the ID range widened, or the retired IDs as containers, before its 24 levels fit.
-  - **Proposal:** build Option B first, with the Entry 3 measurement as its first step, and keep the global page as a fallback.
+  - **Proposal:** build Option B first (the Entry 3 measurement above says it fits), and keep the global page as a fallback.
 
 ### Coordination with the Phones block PR (#224)
 

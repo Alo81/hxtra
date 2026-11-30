@@ -244,6 +244,56 @@ meters after the fader (outputs as they leave the jacks), inputs at the jack.
   change, then falling to nothing at the meter's release while the tone went on): what feeds the Send in that preset (path B)
   gates or ducks a steady tone [hypothesis; the user's preset, not looked into]. Not yet seen: an input meter (nothing plugged
   in), a clip, and the Edit view.
+- **On the unit, day 2** (2026-11-30, `HXtra_meters_3`; tones from `sounddevice` in WASAPI exclusive mode, levels by MIDI CC):
+  - Bus A already carries the Volume knob's cut, so every output's meter follows the knob; at a low knob, a -6 dBFS tone sat
+    under the floor, and an A row to the Send at -20 dB showed nothing.
+  - Main L / A Left at +12 dB (CC 82 = 127) drew MAIN L about 12 px longer than MAIN R at 0 dB: the bar's 1 dB a pixel holds.
+  - **Clip** [verified]: A Left and A Right both +12 dB into Main L with a 0 dBFS tone lit the MAIN name and the bar's end,
+    both cleared after the hold. **But the colours came out red and blue swapped**: the LCD's pixel keeps blue in bits
+    11..15 (`image_store.pixel_rgb`), so yellow showed cyan and red showed blue. `mixer_meter.rgb565` now packs that order
+    (`test_colours_are_the_lcd_pixel_order`); the fix is not yet seen on the unit.
+  - **Release** [verified, mirror frames at about 11 a second]: after the tone stopped, MAIN fell from 49 px to 1 px in 3.6 s,
+    13 dB a second as `DECAY` intends.
+  - Still not seen then: an input meter and the Edit view (both seen with `HXtra_meters_4`, below).
+- **On the unit, day 2 with `HXtra_meters_4`** (md5 `faaceee1…`, 755ed63; `scratchpad/study/meters.py` reads every bar from
+  mirror frames):
+  - **Colours** [verified]: green, yellow, orange, red as meant; a clip turns the group's name red.
+  - **RTN** [verified]: with the Send cabled to the Return, RTN L follows SEND L pixel for pixel; RTN R stays empty (the cable
+    carries L only).
+  - **Levels by CC, measured on the meters** [verified, -30 dBFS tone]: +12 dB on Main L / A Left moves MAIN L 12 px, 0 dB
+    brings it back; both A rows at +12 dB give +18 dB (two equal sources); pairs of CCs, a 0 dBFS clip and a restore after it
+    all land. A Left -> Send L at 0 dB lifts SEND L as expected, and off drops it back.
+  - **IN** [verified]: a synth on the Input, a pulse every 2.65 s (90 bpm): IN L and R peak at about 28 px (-26 dBFS) and
+    fall to 0 in about 2.3 s, before the next pulse; MAIN L follows at once, MAIN R about 0.4 s later and SEND (and RTN L
+    through the cable) about 0.7 s later, the preset's delays. Every meter has now been seen working on the unit.
+  - **Edit view** [verified]: with FS6 = Meters (FS1 Hold), the strip draws over the block edit view's title row and
+    leaves the path diagram and parameters alone; it follows a tone live and falls at the usual rate; a parameter turn (L Fdbk
+    0 -> 4% -> 0) repaints the parameter with the strip still in place; off, the title, preset number and the 34/75 counter come
+    back whole.
+  - **SEND in the user's "Mix" preset**: path B is a fully wet delay, so SEND shows the onset and the repeats, not a steady
+    tone: that explains the overnight "onsets only".
+  - **Seen once, not reproduced: every level change stopped reaching the DSP.** After a clip test the page and MIDI kept
+    working (values shown), and the meters kept running, but the sound kept the +12/+12 levels through CCs, a page knob turn,
+    Output Mixer Off and On, and a preset reload, until a RAM reboot. Replaying the same steps after the reboot (CC pairs, a 5 s
+    0 dBFS tone with a mirror shot in the middle, the restore CCs) worked every time. [hypothesis] The M4's trim handle
+    (`um_level_now` uses the one path A's last send used) went stale, or the transport parameter stopped being forwarded.
+    Next time: read `um_level_now`'s handle and the last code over the editor channel before rebooting.
+- **Flicker on the panel** (the user, 2026-11-30, `HXtra_meters_4`: the strip "flashing in front and behind" the views; every
+  mirror frame looked right) [verified on unit, `flicker-diag` branch, `HXtra_flicker_diag2`]: the LCD controller (LPC43xx-style,
+  `0x40008000`) takes a new `UPBASE` only at its next frame, so a buffer shown last stays on the panel up to a frame after the UI
+  loop moved on, while the mirror reads `UPBASE`. Counted against `UPCURR` (`0x4000802c`, the address its DMA reads): 172 of 533
+  restores wrote into the buffer the panel was reading, putting the views' pixels back under the strip on screen until the
+  strip was drawn again. The stock paints do the same (66 of 1,068 shows) but change only a few pixels between buffers, so
+  nothing shows. **Fix** (30b7ad6, c0230c7): `scan_wait` makes the restore wait, in 1 ms sleeps up to 25, until `UPCURR` has
+  left the buffer. `HXtra_meters_6` (md5 `7a26084e…`): mirror frames all whole, the mirror's rate the same with the strip on and
+  off (25..27 a second).
+  - **A second case** (the user: IN and RTN still flickered while turning an amp's Gain on its edit view): with paints faster
+    than frames the display driver keeps only the newest buffer shown, so the buffer about to be painted was sometimes the one
+    `UPBASE` held for the next frame (23 restores in the user's session, `HXtra_flicker_diag3`). The flicker sat at the left
+    because the panel scans from there. **Fix** (45d98e5): `scan_wait` also waits while the buffer is `UPBASE`, up to 50 ms.
+    [verified on unit, `HXtra_flicker_diag4`, the same Gain turns]: no flicker seen; of 10,145 restores none went into `UPBASE`'s
+    buffer or one being read, none timed out; 5,832 waited, at most 15 ms. `HXtra_meters_7` (md5 `decab7e3…`) is the same fix
+    with the labels.
 - **Seen once**: one mirror frame on Global Settings had the Home screen's snapshot camera drawn over the strip's PHONES end;
   later frames were clean. [hypothesis] A paint outside the UI loop's paint, or the mirror catching a buffer mid-copy.
 

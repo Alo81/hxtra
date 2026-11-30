@@ -19,6 +19,7 @@ SHOWING = 0x28e5e000                        # a stand-in for mixer_page.s mp_sho
 FRAME = 0x28a00000
 FB0, FB_SIZE, FB_INDEX = 0x28d1ce98, 0x25800, 0x281f322c
 REDRAW = 0x28db8508
+LCD, UPBASE, UPCURR, SLEEP = 0x40008000, 0x40008010, 0x4000802c, 0x28e24c58
 Y0 = 210
 _code = {}
 
@@ -40,12 +41,23 @@ class Strip:
         code, self.sym = _code[key]
         self.m = m4emu.M4(code, MOD)
         self.m.stub(REDRAW)
+        self.m.map(LCD, 0x1000)
+        self.m.u32(UPCURR, 0)                 # the panel reading no framebuffer
+        self.scan_left = None                 # after this many more sleeps, the panel leaves (None: never)
+        self.m.stub(SLEEP, self._sleep)
         self.page = -1
         if showing:
             self.m.stub(SHOWING, lambda m: m.reg('r0', self.page))
         self.m.u32(TOGGLE, 0)
         self.m.u32(FB_INDEX, 0)
         self.count = 0
+
+    def _sleep(self, m):
+        if self.scan_left is not None:
+            self.scan_left -= 1
+            if self.scan_left <= 0:
+                m.u32(UPCURR, 0)
+                m.u32(UPBASE, 0)
 
     def on(self, v=1):
         self.m.u32(TOGGLE, v)
@@ -281,3 +293,52 @@ def test_a_bench_image_draws_each_tests_least_and_most_in_place_of_the_names_and
                 for bit in range(7):
                     want = white if cols[c] >> bit & 1 else 0
                     assert s.px(fb, 64 * g + 2 + c, row0 + bit) == want, (g, k, c, bit)
+
+
+def test_colours_are_the_lcd_pixel_order():
+    """Red comes out red on the unit: the packing is image_store.pixel_rgb's inverse."""
+    import image_store
+    for c in (mm.RED, mm.GREEN, mm.YELLOW, mm.STALE):
+        r, g, b = image_store.pixel_rgb(mm.rgb565(c))
+        assert abs(r - (c >> 16)) < 9 and abs(g - (c >> 8 & 255)) < 5 and abs(b - (c & 255)) < 9, hex(c)
+
+
+def test_the_restore_waits_while_the_panel_still_reads_the_buffer(m4emu):
+    """A buffer shown last stays on the panel until its next frame: the restore waits for UPCURR to leave it, at most
+    50 sleeps of 1 ms, so the strip's rows never go back to the views' on screen (the flicker seen on the unit)."""
+    s = Strip(m4emu)
+    s.on()
+    s.frame([0.5] * 10)
+    fb = s.paint(0)
+    s.m.u32(FB_INDEX, 1)
+    s.m.u32(UPCURR, FB0 + FB_SIZE + 0x1000)        # the panel in the middle of buffer 1
+    s.scan_left = 5
+    s.m.log.clear()
+    s.m.call(s.sym['mm_restore'] + MOD, 0x281f3230)
+    assert s.m.stray is None
+    assert s.m.u32(UPCURR) == 0 and len(s.m.calls(SLEEP)) == 5 and set(s.m.calls(SLEEP)[0][:1]) == {1000}, 'slept 1 ms at a time until the panel left'
+    s.m.u32(UPCURR, FB0 + FB_SIZE + 0x1000)
+    s.scan_left = None
+    s.m.log.clear()
+    s.m.call(s.sym['mm_restore'] + MOD, 0x281f3230)
+    assert len(s.m.calls(SLEEP)) == 50, 'gave up after 50 ms'
+    s.m.u32(UPCURR, FB0 + 0x1000)                  # the panel on another buffer: no wait
+    s.m.log.clear()
+    s.m.call(s.sym['mm_restore'] + MOD, 0x281f3230)
+    assert s.m.calls(SLEEP) == []
+
+
+def test_the_restore_waits_while_the_buffer_is_the_panels_next(m4emu):
+    """With paints faster than frames the driver keeps only the newest buffer shown, so the buffer about to be painted can be
+    the one the panel takes next (UPBASE): the restore waits for that too (seen on the unit, a knob turned on an edit view)."""
+    s = Strip(m4emu)
+    s.on()
+    s.frame([0.5] * 10)
+    s.paint(0)
+    s.m.u32(FB_INDEX, 1)
+    s.m.u32(UPBASE, FB0 + FB_SIZE)                 # buffer 1 next, the panel reading none now
+    s.scan_left = 3
+    s.m.log.clear()
+    s.m.call(s.sym['mm_restore'] + MOD, 0x281f3230)
+    assert s.m.stray is None
+    assert s.m.u32(UPBASE) == 0 and len(s.m.calls(SLEEP)) == 3

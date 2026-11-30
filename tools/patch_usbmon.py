@@ -254,6 +254,13 @@ def patch_dsp(l6ia_bytes, log=print):
         entry_count = importlib.import_module('entry_count')
         ldr += entry_count.entry_blocks(_bench_text(), syms)
         log('[+] Entry 2: entry_count stubs at %d entries' % _bench_text().split('//@@HOOKS ')[1].split('\n')[0].count(':'))
+    if os.environ.get(BENCH_FLAG) and '//@@MOVE ' in _bench_text():        # move_cold: a stock run moved to DDR2, traps behind
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sharc'))
+        import importlib
+        move_cold = importlib.import_module('move_cold')
+        ldr += move_cold.move_blocks(_bench_text(), syms)
+        log('[+] Entry 2: move_cold moved ' + _bench_text().split('//@@MOVE ')[1].split()[0] + f" to DDR2 {syms['MS_NEW']:#x}")
     log(f"[+] Entry 2: the mode word is DM {syms['USB_MODE']:#x}")
     new, _, _ = pa.l6ia.rebuild_archive(l6ia_bytes, {2: pa.l6ia.swap32(pa.inject_sharc_ldr_blocks(e2, ldr))})
     return new

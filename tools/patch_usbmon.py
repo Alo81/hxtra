@@ -139,6 +139,11 @@ def input_chain(env=os.environ):
     return syms['ENTRY_2A94'], RETURN_PROC
 
 
+def _bench_text():
+    """The test image's bench file: HX_BENCH_ASM (e.g. src/sharc/cold_count.asm, tools/sharc/cold_count.py) or ddr2_bench.asm."""
+    return open(os.environ.get('HX_BENCH_ASM') or BENCH_ASM).read().replace('\r\n', '\n')
+
+
 def _mix_text(rows, chain=(JACK_PROC, RETURN_PROC)):
     """io_mix.asm with its rows' records (io_mix.asm, X_ROWS) for rows: every row in use, stock routing where rows has none; the
     Input Mixer's wrappers calling chain (input_chain())."""
@@ -149,7 +154,7 @@ def _mix_text(rows, chain=(JACK_PROC, RETURN_PROC)):
                     f'    .float {", ".join(repr(float(x)) for x in rows.get(d, MIX_STOCK[d]))}, 1.0')     # output level 0 dB
     text = open(MIX_ASM).read().replace('XM_ROWS', '\n'.join(recs))
     if os.environ.get(BENCH_FLAG):         # a test image: src/sharc/ddr2_bench.asm's timings, called at the end of X_METER
-        _, data, code, ddr2 = re.split(r'//@@(?:DATA|CODE|DDR2)\n', open(BENCH_ASM).read())
+        _, data, code, ddr2 = re.split(r'//@@(?:DATA|CODE|DDR2)\n', _bench_text())
         assert 'X_ROWS_END:\n' in text and '// the control function, at XM_CTRL_BASE' in text
         text = text.replace('X_ROWS_END:\n', 'X_ROWS_END:\n' + data, 1)
         text = text.replace('// the control function, at XM_CTRL_BASE', code + '// the control function, at XM_CTRL_BASE', 1)
@@ -235,6 +240,11 @@ def patch_dsp(l6ia_bytes, log=print):
     if 'ENTRY_2A94' in syms:                # the Input Mixer: its entries replace any earlier wrapper's, which they call
         ldr += pa.wrap_primitive(e2, f'{JACK:#x}:{JACK_PROC:#x}', syms['ENTRY_2A94'])
         ldr += pa.wrap_primitive(e2, f'{RETURN:#x}:{RETURN_PROC:#x}', syms['ENTRY_2A97'])
+    if os.environ.get(BENCH_FLAG) and '//@@ENTRIES ' in _bench_text():     # cold_count: JUMPs to its stubs over stock entries
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sharc'))
+        import cold_count
+        ldr += cold_count.entry_blocks(_bench_text(), syms)
+        log('[+] Entry 2: cold_count stubs at ' + _bench_text().split('//@@ENTRIES ')[1].split('\n')[0])
     log(f"[+] Entry 2: the mode word is DM {syms['USB_MODE']:#x}")
     new, _, _ = pa.l6ia.rebuild_archive(l6ia_bytes, {2: pa.l6ia.swap32(pa.inject_sharc_ldr_blocks(e2, ldr))})
     return new

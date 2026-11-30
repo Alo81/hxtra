@@ -71,12 +71,12 @@ cc_a:
     R0 = DM(CC_OUT + 4);
     R0 = R0 + 1;
     DM(CC_OUT + 4) = R0;
-    JUMP cc_out;
+    JUMP cc_done;
 cc_bg:
     R0 = DM(CC_OUT + 5);
     R0 = R0 + 1;
     DM(CC_OUT + 5) = R0;
-cc_out:
+cc_done:
     R2 = DM(1, I7);
     MODIFY(I7, 1);
     RTS;

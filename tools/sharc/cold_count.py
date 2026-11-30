@@ -69,10 +69,10 @@ def asm(img, entries=ENTRIES):
             '    R0 = DM(CC_OUT + 0);', '    R0 = R0 OR R2;', '    DM(CC_OUT + 0) = R0;',
             '    R0 = IMASKP;', '    R1 = LRPTL;', '    R1 = LSHIFT R1 BY -20;', '    R0 = R0 OR R1;', '    IF EQ JUMP cc_bg;',
             '    R0 = DM(CC_OUT + 1);', '    R0 = R0 OR R2;', '    DM(CC_OUT + 1) = R0;',
-            '    R0 = DM(CC_OUT + 4);', '    R0 = R0 + 1;', '    DM(CC_OUT + 4) = R0;', '    JUMP cc_out;',
+            '    R0 = DM(CC_OUT + 4);', '    R0 = R0 + 1;', '    DM(CC_OUT + 4) = R0;', '    JUMP cc_done;',
             'cc_bg:',
             '    R0 = DM(CC_OUT + 5);', '    R0 = R0 + 1;', '    DM(CC_OUT + 5) = R0;',
-            'cc_out:',
+            'cc_done:',
             '    R2 = DM(1, I7);', '    MODIFY(I7, 1);', '    RTS;']
     for k, e in enumerate(entries):
         out += [f'CC_S{k}:                                 // {e:#x}',

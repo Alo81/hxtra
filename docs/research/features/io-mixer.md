@@ -263,6 +263,9 @@ meters after the fader (outputs as they leave the jacks), inputs at the jack.
   - **Levels by CC, measured on the meters** [verified, -30 dBFS tone]: +12 dB on Main L / A Left moves MAIN L 12 px, 0 dB
     brings it back; both A rows at +12 dB give +18 dB (two equal sources); pairs of CCs, a 0 dBFS clip and a restore after it
     all land. A Left -> Send L at 0 dB lifts SEND L as expected, and off drops it back.
+  - **IN** [verified]: a synth on the Input, a pulse every 2.65 s (90 bpm): IN L and R peak at about 28 px (-26 dBFS) and
+    fall to 0 in about 2.3 s, before the next pulse; MAIN L follows at once, MAIN R about 0.4 s later and SEND (and RTN L
+    through the cable) about 0.7 s later, the preset's delays. Every meter has now been seen working on the unit.
   - **SEND in the user's "Mix" preset**: path B is a fully wet delay, so SEND shows the onset and the repeats, not a steady
     tone: that explains the overnight "onsets only".
   - **Seen once, not reproduced: every level change stopped reaching the DSP.** After a clip test the page and MIDI kept

@@ -74,14 +74,15 @@ def test_marks_go_before_each_adr_after_any_label():
 
 
 def test_hx_clang_names_the_clang(tmp_path, monkeypatch):
-    clang = tmp_path / 'my-clang'
+    # Windows finds a program on PATH only with an extension from PATHEXT, which it may give in capitals
+    clang = tmp_path / ('my-clang.exe' if os.name == 'nt' else 'my-clang')
     clang.write_text('#!/bin/sh\n')
     clang.chmod(0o755)
     monkeypatch.setenv('HX_CLANG', str(clang))
     assert m4asm.find_clang() == str(clang)
     monkeypatch.setenv('PATH', str(tmp_path))
     monkeypatch.setenv('HX_CLANG', 'my-clang')
-    assert m4asm.find_clang() == str(clang)
+    assert os.path.normcase(m4asm.find_clang()) == os.path.normcase(str(clang))
 
 
 def test_apple_clang_comes_before_path(tmp_path, monkeypatch):

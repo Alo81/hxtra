@@ -3,7 +3,7 @@ on pull_request_target with a write token, so it must never check out or run the
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WORKFLOW = (ROOT / ".github/workflows/outside-prs.yml").read_text()
+WORKFLOW = (ROOT / ".github/workflows/outside-prs.yml").read_text(encoding="utf-8")
 
 
 def test_runs_from_the_base_branch():

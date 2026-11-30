@@ -436,7 +436,7 @@ def test_build_without_the_flag_has_no_gate(tmp_path, monkeypatch):
 
 
 def test_web_worker_runs_the_gate_between_the_metronome_and_the_gr_knobs():
-    js = (ROOT / 'web/firmware-worker.js').read_text()
+    js = (ROOT / 'web/firmware-worker.js').read_text(encoding="utf-8")
     at = lambda s: js.index(s, js.index('step(5,'))
     assert at('"tools/patch_click.py", "build/') < at('"tools/patch_gate.py", "build/') < at('"tools/patch_comp.py", "build/')
     assert 'flags.indexOf("HX_FX_GATE")' in js

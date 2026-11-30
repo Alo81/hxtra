@@ -12,7 +12,7 @@ Writes into $HX_GHIDRA_DIR (default local/ghidra, which git ignores: the project
                             the registry's pointers, data-table code pointers, and every CALL/CJUMP target from them).
 Needs: Ghidra 12.2+ ($GHIDRA_INSTALL_DIR), PyGhidra installed from that Ghidra's Ghidra/Features/PyGhidra/pypkg/dist, the
 packages in requirements-dev.txt, and for the DSP the ghidra-sharc extension with the VISA parcel-order patch
-(tools/ghidra-scripts/ghidra-sharc-visa-order.patch). Re-running replaces both projects (names given since are lost)."""
+(tools/ghidra-scripts/ghidra-sharc-hxstomp.patch). Re-running replaces both projects (names given since are lost)."""
 import argparse
 import contextlib
 import io
@@ -205,8 +205,11 @@ def main():
         roots = dsp_roots()
         headless(OUT / 'proj_dsp', 'hxstomp_dsp', ldr)
         pyghidra.start(install_dir=INSTALL)
+        import dsp_names
+        table = dsp_names.names(args.hxf, log=print)
         with open_program(OUT / 'proj_dsp', 'hxstomp_dsp', '/' + DSP_NAME, save='seeded') as prog:
-            seed_dsp(prog, roots)
+            seed_dsp(prog, sorted(set(roots) | set(table)))
+            dsp_names.apply(prog, table)
     print(f'done: open {OUT / "proj"} or {OUT / "proj_dsp"} in Ghidra, or use tools/ghidra-scripts/decomp.py')
 
 

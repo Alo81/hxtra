@@ -445,7 +445,7 @@ def test_build_without_the_flag_has_no_sidechain(tmp_path, monkeypatch):
 
 
 def test_web_worker_runs_it_after_the_fx_gate_and_before_the_gr_knobs():
-    js = (ROOT / 'web/firmware-worker.js').read_text()
+    js = (ROOT / 'web/firmware-worker.js').read_text(encoding="utf-8")
     at = lambda s: js.index(s, js.index('step(5,'))
     assert at('"tools/patch_gate.py", "build/') < at('"tools/patch_sidechain.py", "build/') < at('"tools/patch_comp.py", "build/')
     assert 'flags.indexOf("HX_GATE_SC")' in js

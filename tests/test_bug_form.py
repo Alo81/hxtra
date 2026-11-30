@@ -3,8 +3,8 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FORM = (ROOT / ".github/ISSUE_TEMPLATE/bug_report.yml").read_text()
-PAGE = (ROOT / "web/index.html").read_text()
+FORM = (ROOT / ".github/ISSUE_TEMPLATE/bug_report.yml").read_text(encoding="utf-8")
+PAGE = (ROOT / "web/index.html").read_text(encoding="utf-8")
 
 
 def block(block_id):

@@ -29,7 +29,7 @@ def overlap(a, b):
 
 
 def test_layout_is_that_of_the_kernel_build_py_builds():
-    tree = ast.parse((ROOT / 'build.py').read_text())
+    tree = ast.parse((ROOT / 'build.py').read_text(encoding="utf-8"))
     kernel = next(ast.literal_eval(n.value) for n in tree.body
                   if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', None) == 'KERNEL')
     for slots in (3, 2):

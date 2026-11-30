@@ -40,11 +40,13 @@ How parallel builds stay apart:
 - A test that starts `build.py` with a filtered environment must keep `HX_BUILD_DIR`, as `tests/test_gate.py` does. Otherwise
   two builds write the same `build/nam_lite_*.l6ia` and fail at random.
 
-**Known failures on Windows.** These tests assume Linux or macOS. CI runs on Ubuntu, so it doesn't see them:
-- `test_m4asm.py::test_hx_clang_names_the_clang` expects a bare program name.
-- `test_web_build.py::test_worker_runs_each_script_with_its_folder_on_sys_path` (2 cases) writes a Windows path with
-  backslashes into Python source.
-- `test_ramrun.py::test_built_files_match_source` runs a subprocess without `%ComSpec%`.
+**Windows.** The whole suite passes on Windows too (checked 2026-11-30: 2,041 passed, 82 skipped). CI runs on Ubuntu
+only, so keep tests portable:
+- Read text with `read_text(encoding="utf-8")` or `open(..., encoding="utf-8")`. Windows' default is the ANSI code page,
+  which can't decode the web page's UTF-8.
+- Don't paste a path into Python source as a string: its backslashes would be read as escapes. Use
+  `Path.as_posix()` or `repr()`.
+- A program found on `PATH` has an extension on Windows (`clang.exe`), and `shutil.which` may give it in capitals.
 
 ## Ghidra: decompiling the stock firmware
 
@@ -71,13 +73,23 @@ The DSP project has:
 - a function at each of the 1,452 entries `tools/sharc/hotcold.py` finds: reset, the interrupt handlers, the registry's
   pointers, data-table pointers, and every call target reached from them. That's about 1,540 functions and 86,000
   instructions.
+- **names from the firmware's own tables** (`tools/ghidra-scripts/dsp_names.py`). Each model (Entry 3) names its blob in
+  Entry 4, which expands to primitives; each primitive's registry entry gives its init, control and process functions.
+  - So about 620 functions are named after the primitive and the models that use it: `Reverb_2395_process`,
+    `PolyChorus_2395_ctrl`, or `prim_9c4e_process` when the models share no name. The comment on each lists the models.
+  - Plus reset, the interrupt handlers (`irq_0`..), and the entries research has measured (`poly_engine_1729d5`,
+    `background_1766f7`, ...; see `KNOWN` in the script).
+  - `python tools/ghidra-scripts/dsp_names.py STOCK.hxf` prints the table without Ghidra. `--apply` writes it into an
+    existing project and keeps any name you gave by hand.
 - **Checked against `visa_dis.py`:** all 85,848 decoded instructions agree on length: 10,684 ISA, 28,465 internal VISA and
   46,699 DDR2 VISA. The interrupt vector table is the rest, which `visa_dis` doesn't load.
 
 **What's useful in each project.**
 - On the M4, the decompiled C reads well.
-- On the SHARC, the disassembly, cross-references and call graph are the main win. The C is noisy: compiled-C register
-  saves show up as `unaff_` variables.
+- On the SHARC, the disassembly, cross-references and call graph are the main win. The C of compiled functions is
+  usable: with the patch below, register saves are stack slots. The C still shows each call's pushes of the frame
+  pointer and return address. Hand-written ISA kernels show `unaff_I0`-style inputs, and those are real: the block
+  runner hands them their pointers in registers.
 
 ### Install
 
@@ -91,16 +103,23 @@ The DSP project has:
    releases stop at 12.1.4, and this repo's patch is needed in any case:
    ```sh
    git clone https://github.com/roblg/ghidra-sharc && cd ghidra-sharc     # tested at f4ebdfa
-   git apply /path/to/hxtra/tools/ghidra-scripts/ghidra-sharc-visa-order.patch
+   git apply /path/to/hxtra/tools/ghidra-scripts/ghidra-sharc-hxstomp.patch
    GHIDRA_INSTALL_DIR=/path/to/ghidra_12.2_PUBLIC JAVA_HOME=/path/to/jdk-25 tools/build.sh
    tests/smoke.sh                                     # isa, ldr and visa: ok (it wants python3 on PATH)
    ```
    Then install `dist/ghidra_12.2_PUBLIC_*_SHARC.zip` with **File > Install Extensions**. Alternatively, unzip it into
    the user Extensions folder: on Windows, `%APPDATA%\ghidra\ghidra_12.2_PUBLIC\Extensions`.
-   - **What the patch changes:** the loader reads LDR `INIT_L16` (VISA) blocks as consecutive little-endian parcels.
-     Entry 2 packs two parcels into each 32-bit word, the high half first ([SHARC_VISA.md](research/SHARC_VISA.md)).
-     Without the patch, every internal VISA instruction decodes as garbage.
-   - The patch also makes `smoke.sh` ignore CRLF line endings, so the smoke tests pass on Windows.
+   - **What the patch changes:**
+     - **The loader.** Upstream reads LDR `INIT_L16` (VISA) blocks as consecutive little-endian parcels. Entry 2 packs two
+       parcels into each 32-bit word, the high half first ([SHARC_VISA.md](research/SHARC_VISA.md)). Without the fix,
+       every internal VISA instruction decodes as garbage.
+     - **The compiler spec.** Compiled code calls with `CJUMP`, which sets the frame pointer `I6 = I7` and then pushes
+       the caller's `I6` and the return address. The spec now states that `I6 = I7 + 2` on entry. Without it, every
+       register a function saves at `DM(-n,I6)` shows up as an `unaff_` variable (21 of them in `background_175961`;
+       now none).
+     - **`smoke.sh`** ignores CRLF line endings, so the smoke tests pass on Windows.
+   - The compiler spec is a plain data file, so changing it needs no rebuild: copy `data/languages/sharc214xx.cspec` over
+     the installed extension's copy and restart Ghidra (and the MCP servers).
 3. **GhidraSVD** ([source](https://github.com/antoniovazquezblanco/GhidraSVD)) is optional. It loads an SVD file from the
    GUI. Build it the same way: `GHIDRA_INSTALL_DIR=... ./gradlew buildExtension`. The setup script below applies the SVD
    without it.

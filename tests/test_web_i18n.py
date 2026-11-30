@@ -10,7 +10,7 @@ import pytest
 
 pytestmark = pytest.mark.nam   # upstream NAM A2 Lite: skipped unless -m names nam (conftest.py)
 
-PAGE = (Path(__file__).resolve().parent.parent / "web/index.html").read_text()
+PAGE = (Path(__file__).resolve().parent.parent / "web/index.html").read_text(encoding="utf-8")
 
 
 class _Page(HTMLParser):

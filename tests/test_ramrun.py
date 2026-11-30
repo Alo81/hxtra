@@ -15,8 +15,8 @@ import pytest
 import hxf_ram
 
 ROOT = Path(__file__).resolve().parent.parent
-HEADER = (ROOT / "src/ramboot/ramboot.h").read_text()
-JS = (ROOT / "web/ramrun.js").read_text()
+HEADER = (ROOT / "src/ramboot/ramboot.h").read_text(encoding="utf-8")
+JS = (ROOT / "web/ramrun.js").read_text(encoding="utf-8")
 
 
 def header(name):

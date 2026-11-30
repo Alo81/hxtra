@@ -21,7 +21,7 @@ import m4asm
 import m4cache
 
 ROOT = Path(__file__).resolve().parent.parent
-WORKER = (ROOT / "web/firmware-worker.js").read_text()
+WORKER = (ROOT / "web/firmware-worker.js").read_text(encoding="utf-8")
 
 
 def js_object(name):
@@ -31,7 +31,7 @@ def js_object(name):
 
 def py_dict(path, name):
     """A module-level value of literals, or of names of such values assigned before it."""
-    tree = ast.parse((ROOT / path).read_text())
+    tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
     env = {}
     for n in tree.body:
         if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name):
@@ -65,7 +65,7 @@ def test_worker_refuses_another_file_as_the_page_expects():
     # the page shows fw.wrongText for an error with "not the stock" in it
     refusal = re.search(r'throw new Error\("(This is not the stock[^"]*)"', WORKER).group(1)
     assert "HX Stomp 3.80.0" in refusal and "HXtra is for the HX Stomp only" in WORKER
-    assert "/not the stock/.test(m.text)" in (ROOT / "web/index.html").read_text()
+    assert "/not the stock/.test(m.text)" in (ROOT / "web/index.html").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("md5", [*NOT_HX_STOMP, None], ids=[*NOT_HX_STOMP.values(), "other"])
@@ -130,10 +130,10 @@ def test_sources_cover_the_build():
         for f in listed:
             if not f.endswith(".py"):
                 continue
-            for mod in re.findall(r"^\s*import (\w+)", (ROOT / f).read_text(), re.M):
+            for mod in re.findall(r"^\s*import (\w+)", (ROOT / f).read_text(encoding="utf-8"), re.M):
                 if (ROOT / d / f"{mod}.py").is_file():
                     need.add(f"{d}/{mod}.py")
-            for name in re.findall(r"""['"](\w+\.(?:json|asm))['"]""", (ROOT / f).read_text()):
+            for name in re.findall(r"""['"](\w+\.(?:json|asm))['"]""", (ROOT / f).read_text(encoding="utf-8")):
                 if (ROOT / d / name).is_file() and d == str(Path(f).parent):
                     need.add(f"{d}/{name}")
     assert need - {"tools/sharc/nam_a2.asm"} <= listed
@@ -151,14 +151,14 @@ def test_sources_have_every_m4_source():
 
 def test_page_lists_the_web_options():
     # opt-in features: a checkbox each, hidden until the release's cache offers it, unticked
-    page = (ROOT / "web/index.html").read_text()
+    page = (ROOT / "web/index.html").read_text(encoding="utf-8")
     boxes = re.findall(r'<div class="feat" data-option="(\w+)" hidden><label><input type="checkbox"> ', page)
     assert sorted(boxes) == sorted(m4cache.web_options())
 
 
 def page_dsp():
     """The DSP features' boxes ({flag: ticked}), the NAM slot counts (the one picked first) and whether NAM's box is ticked."""
-    page = (ROOT / "web/index.html").read_text()
+    page = (ROOT / "web/index.html").read_text(encoding="utf-8")
     boxes = dict(re.findall(r'<div class="feat" data-dsp="(\w+)" hidden><label><input type="checkbox"( checked)?> ', page))
     slots = re.findall(r'<input type="radio" name="slots" value="(\d)"( checked)?>', page)
     nam = re.search(r'<div class="feat" id="nam"><label><input type="checkbox" id="namOn"( checked)?> ', page)
@@ -185,7 +185,7 @@ def test_page_default_is_two_nam_slots_and_every_dsp_feature_and_fits():
 
 def test_download_is_named_by_the_release():
     # the built file downloads as "HXtra_v1.2.0.hxf", the page names it the same before the build, and no copy names the old file
-    page = (ROOT / "web/index.html").read_text()
+    page = (ROOT / "web/index.html").read_text(encoding="utf-8")
     assert 'var name = "HXtra" + (cache && cache.release ? "_" + cache.release : "") + ".hxf";' in WORKER
     assert 'post({ type: "done", unit: unit, file: name,' in WORKER
     assert '$("fwName").textContent = "HXtra_" + release + ".hxf";' in page
@@ -195,7 +195,7 @@ def test_download_is_named_by_the_release():
 
 def test_page_anchors_are_readable():
     # every section a link can land on is named in words, and each step's nav link points at one
-    page = (ROOT / "web/index.html").read_text()
+    page = (ROOT / "web/index.html").read_text(encoding="utf-8")
     sections = re.findall(r'<section class="step[^"]*" id="([^"]+)"', page)
     assert all(re.fullmatch(r"[a-z]+(-[a-z]+)*", s) for s in sections), sections
     assert set(re.findall(r'<a href="#([^"]+)" id="nav\d">', page)) <= set(sections)
@@ -205,7 +205,7 @@ def test_page_anchors_are_readable():
 def test_page_moves_old_anchors_to_their_names():
     # #s1..#s6 from links shared before the steps were named go to the step's section, as numbered then
     # (Select features, step 2 since #111, never had one)
-    page = (ROOT / "web/index.html").read_text()
+    page = (ROOT / "web/index.html").read_text(encoding="utf-8")
     old = dict(re.findall(r'(s\d): "([a-z-]+)"', re.search(r"var named = \{(.*?)\}", page).group(1)))
     nav = dict(re.findall(r'<a href="#([^"]+)" id="nav(\d)">', page))
     assert old == {"s1": "get-ready", "s2": "build", "s3": "try-without-installing", "s4": "install", "s5": "convert-captures",
@@ -215,7 +215,7 @@ def test_page_moves_old_anchors_to_their_names():
 
 def test_site_root_keeps_the_anchor():
     # wisemandenny.github.io/hxtra/#install lands on the page's install step
-    site = (ROOT / ".github/workflows/pages.yml").read_text()
+    site = (ROOT / ".github/workflows/pages.yml").read_text(encoding="utf-8")
     assert 'location.replace("web/" + location.hash)' in site
 
 
@@ -266,7 +266,7 @@ def test_page_copy_builds_features_from_the_cache(tmp_path, combo):
 def worker_driver(repo):
     """The worker's DRIVER as Python, with the page's /repo at `repo`."""
     lines = WORKER.split("var DRIVER = [")[1].split('].join("\\n");')[0]
-    return "\n".join(ast.literal_eval("[" + lines + "]")).replace("/repo", str(repo))
+    return "\n".join(ast.literal_eval("[" + lines + "]")).replace("/repo", repo.as_posix())  # a Windows path's \ would be escapes
 
 
 @pytest.mark.parametrize("script", ["tools/patch_menu.py", "tools/patch_amp.py"])
@@ -285,5 +285,5 @@ def test_worker_runs_each_script_with_its_folder_on_sys_path(tmp_path, script):
 def test_pages_publishes_every_source():
     # the page fetches each of SOURCES from the site, which has only what .github/workflows/pages.yml copies there
     site = ROOT / ".github/workflows/pages.yml"
-    copied = [p for line in re.findall(r"^\s*cp -r (.*) _site/", site.read_text(), re.M) for p in line.split()]
+    copied = [p for line in re.findall(r"^\s*cp -r (.*) _site/", site.read_text(encoding="utf-8"), re.M) for p in line.split()]
     assert [p for p in listed_sources() if not any(p == c or p.startswith(c + "/") for c in copied)] == []

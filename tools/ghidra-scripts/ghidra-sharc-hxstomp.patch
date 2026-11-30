@@ -1,0 +1,61 @@
+diff --git a/data/languages/sharc214xx.cspec b/data/languages/sharc214xx.cspec
+index f827f0d..2e7461c 100644
+--- a/data/languages/sharc214xx.cspec
++++ b/data/languages/sharc214xx.cspec
+@@ -8,7 +8,8 @@
+      save and restore through I6).  The run time keeps M5 = M13 = 0, M6 = M14 = 1 and
+      M7 = M15 = -1 at all times (the compiler uses them as constant modifiers), which the
+      tracked set below tells the analysis.  Hardware-loop state is preserved across a call:
+-     a callee's loops push and pop the loop-counter stack. -->
++     a callee's loops push and pop the loop-counter stack.  A
++     function's frame pointer I6 is I7 + 2 on entry (see the prototype). -->
+ <compiler_spec>
+   <data_organization>
+     <absolute_max_alignment value="0" />
+@@ -70,6 +71,14 @@
+         <register name="MRF"/><register name="MRB"/><register name="MRF2"/><register name="MRB2"/><register name="PX"/>
+         <register name="AZ"/><register name="AN"/><register name="AC"/><register name="AV"/><register name="MV"/><register name="MS"/><register name="SV"/><register name="SZ"/><register name="BTF"/>
+       </killedbycall>
++      <!-- Compiled code calls with CJUMP, which sets I6 = I7 and then pushes the caller's I6 and the return address
++           (DM(I7,M7) = R2; DM(I7,M7) = PC in its delay slots). So on entry I6 = I7 + 2, and the callee saves registers
++           and keeps its locals at DM(-n,I6). Stated here, those become stack slots rather than unaff_ registers. -->
++      <pcode inject="uponentry">
++        <body>
++          I6 = I7 + 2;
++        </body>
++      </pcode>
+     </prototype>
+   </default_proto>
+ </compiler_spec>
+diff --git a/src/main/java/ghidra/app/util/opinion/SharcLdrLoader.java b/src/main/java/ghidra/app/util/opinion/SharcLdrLoader.java
+index 9ecf66e..eebcaf5 100644
+--- a/src/main/java/ghidra/app/util/opinion/SharcLdrLoader.java
++++ b/src/main/java/ghidra/app/util/opinion/SharcLdrLoader.java
+@@ -249,9 +249,13 @@ public class SharcLdrLoader extends AbstractProgramWrapperLoader {
+ 					}
+ 				}
+ 				case 3 -> {
++					// Local patch (HXtra, 2026-11-30): the HX Stomp's Entry 2 packs two parcels in each
++					// little-endian 32-bit word, the HIGH half first (hxtra docs/research/SHARC_VISA.md),
++					// so parcel k is the 16-bit half at byte 2 * (k ^ 1). Upstream reads 2 * k.
+ 					for (int k = 0; k < b.count; k++) {
++						int j = k ^ 1;
+ 						image.write16(b.address + k,
+-							(b.data[2 * k] & 0xff) | ((b.data[2 * k + 1] & 0xff) << 8));
++							(b.data[2 * j] & 0xff) | ((b.data[2 * j + 1] & 0xff) << 8));
+ 					}
+ 				}
+ 				case 4, 9, 10 -> {
+diff --git a/tests/smoke.sh b/tests/smoke.sh
+index ff6c761..f6ef73d 100755
+--- a/tests/smoke.sh
++++ b/tests/smoke.sh
+@@ -63,7 +63,7 @@ for c in "${CASES[@]}"; do
+   if [ -n "$UPDATE" ]; then
+     cp "$actual" "$dir/expected.txt"
+     note "$c: updated expected.txt ($(wc -l <"$actual" | tr -d ' ') lines)"
+-  elif diff -u "$dir/expected.txt" "$actual"; then
++  elif diff -u --strip-trailing-cr "$dir/expected.txt" "$actual"; then
+     note "$c: ok"
+   else
+     note "$c: FAILED"

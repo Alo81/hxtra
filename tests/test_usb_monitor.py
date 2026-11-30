@@ -722,3 +722,15 @@ def test_a_cc_before_any_send_of_path_a_only_stores(mix):
     mix.mix, mix.cc = 1, 1
     assert mix.midi(82, 0) == [] and mix.sent == []
     assert mix.stored == [(LEVEL_IDS[0], 0)]
+
+
+def test_a_long_fast_sweep_sends_one_code_a_cc_and_nothing_else(mix):
+    """A pedal or LFO sweep: every CC its level and its one code; no destination, no other level, the stock call untouched."""
+    mix.mix, mix.cc = 1, 1
+    mix.send(CTX, APP, 0, MAIN)
+    sent, stock = len(mix.sent), len(mix.m.calls(CONTROLLERS_CC))
+    values = [v for _ in range(4) for v in list(range(128)) + list(range(127, -1, -1))]
+    for v in values:
+        assert mix.midi(82 + 24, v) == []
+    assert mix.sent[sent:] == [(3, usbmon.OUT_FIRST, round(v * 73 / 127)) for v in values]
+    assert len(mix.m.calls(CONTROLLERS_CC)) == stock and mix.redraws == 0

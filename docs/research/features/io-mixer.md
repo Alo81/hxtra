@@ -255,7 +255,7 @@ meters after the fader (outputs as they leave the jacks), inputs at the jack.
   - **Release** [verified, mirror frames at about 11 a second]: after the tone stopped, MAIN fell from 49 px to 1 px in 3.6 s,
     13 dB a second as `DECAY` intends.
   - Still not seen then: an input meter and the Edit view (both seen with `HXtra_meters_4`, below).
-- **On the unit, day 2 with `HXtra_meters_4`** (md5 `faaceee1…`, 755ed63; `scratchpad/study/meters.py` reads every bar from
+- **On the unit, day 2 with `HXtra_meters_4`** (md5 `faaceee1…`, 755ed63; `tools/unit/stripread.py bars` reads every bar from
   mirror frames):
   - **Colours** [verified]: green, yellow, orange, red as meant; a clip turns the group's name red.
   - **RTN** [verified]: with the Send cabled to the Return, RTN L follows SEND L pixel for pixel; RTN R stays empty (the cable

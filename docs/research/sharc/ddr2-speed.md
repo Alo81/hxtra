@@ -66,7 +66,7 @@ cache and costs about 4 a pass.
 - **Data read per sample: internal.** Sequential DDR2 reads (2.9 a word) are fine for once-a-block tables; scattered reads (27) are
   not.
 
-## Where internal RAM goes [verified offline, 2026-11-30: Entry 2's LDR blocks and registry, `scratchpad/study/prim_usage.py` and `prim_rank.py`]
+## Where internal RAM goes [verified offline, 2026-11-30: Entry 2's LDR blocks and registry, `tools/sharc/prim_usage.py` and `prim_rank.py`]
 
 | What | Words | Notes |
 | --- | --- | --- |
@@ -83,7 +83,7 @@ cache and costs about 4 a pass.
   graph's executor, the primitives' C helpers, the link's interrupts) and how much only at boot, a preset load or a parameter
   change is not known yet.
 
-### Hot and cold, a first split [verified offline, 2026-11-30: `scratchpad/study/hotcold.py`, reachability over `visa_dis.py`'s disassembly]
+### Hot and cold, a first split [verified offline, 2026-11-30: `tools/sharc/hotcold.py`, reachability over `visa_dis.py`'s disassembly]
 
 Following direct jumps, calls, CJUMPs and DO loop ends from the registry's 218 distinct process pointers (word 5 of each row,
 the per-block work) and, separately, from its other 498 pointers (control and set-up functions):

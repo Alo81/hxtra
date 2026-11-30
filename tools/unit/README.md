@@ -1,0 +1,42 @@
+# tools/unit: driving a unit from scripts
+
+Helpers for testing a build on an HX Stomp over USB without touching it: pressing its controls, reading its screen, loading
+presets, sending MIDI and audio, and reading a test image's bench numbers. They wrap the repo's own tools:
+- `tools/hx_input.py`: presses and knob turns;
+- `tools/hx_mirror.py`: screenshots;
+- `tools/hx_ctl.py`: the editor channel (presets);
+- `tools/hxf_ram.py`: running a build from RAM ([RAM_RUN.md](../../RAM_RUN.md)).
+
+Run them from the repo root. QA steps are in [QA.md](../../QA.md).
+
+| File | Does |
+| --- | --- |
+| `hx.sh` | `source tools/unit/hx.sh`, then `press`, `turn`, `hold`, `shot NAME`, `waitup` (after a RAM load), `openglobal` |
+| `preset.py` | `list`, `current`, `load N` (0-based; loading the current one reloads it) |
+| `stripread.py` | `bench` reads a test image's ten bench numbers off the meter strip; `bars` reads each meter's length. Needs scale-1 shots: `shot NAME 1` |
+| `idlerun.sh` | with an `idle_bench.asm` image: each preset's idle, block-graph and period figures ([ddr2-speed.md](../../docs/research/sharc/ddr2-speed.md)) |
+| `cc.py` | MIDI CCs, one at a time or as a sweep (`HX_MIDI_PORT` names the port) |
+| `tone.py` | a sine to USB 1/2, optionally recording the USB inputs' peaks |
+| `withusb.py` | runs a tool with libusb from the `libusb-package` wheel (Windows; `HX_WITHUSB=1` for `hx.sh`) |
+
+Python packages: `pyusb` (and `libusb-package` on Windows), `mido python-rtmidi` for `cc.py`, `sounddevice numpy` for
+`tone.py`.
+
+## A typical test-image session
+
+```sh
+python3 tools/hxf_ram.py boot build/TEST.hxf --stock firmware/HX_Stomp_v3.80.0_0x103966115.hxf
+source tools/unit/hx.sh && waitup
+openglobal; shot g                       # look before turning: Global Settings reopens where it was left
+# set a footswitch's long press to Meters (Footswitches, PAGE > to FS6 Function, turn to the end), leave, then:
+press view 1.2; hold fs1                 # the meter strip at the top
+shot b 1 && python3 tools/unit/stripread.py bench --top shots/b.png
+```
+
+## Care
+
+- **Audio and USB.** Never leave audio playing to the Stomp when it leaves USB: a RAM load, DFU, or a power-cycle. On
+  Windows, Line 6's driver can crash the PC.
+- **A test image can hang the unit.** A power-cycle always returns to the stock firmware: a RAM run writes nothing to flash.
+- **Settings.** Loading presets and changing settings from a script changes the unit's edit buffer and globals. Save
+  anything you want to keep first, and put changed globals back afterwards.

@@ -1,0 +1,100 @@
+# Open items: the fork's work in progress (as of 2026-11-30)
+
+The decisions, unit checks and follow-ups still open on Alo81/hxtra's work, kept here so work can continue on any machine.
+Findings themselves belong in their research notes (linked). Update this note when an item opens or closes. Status tags as in
+[conventions.md](conventions.md).
+
+## Branches (Alo81/hxtra)
+
+| Branch | Holds | State |
+| --- | --- | --- |
+| `io-mixer-page` | the I/O mixer: Output and Input Mixers, the Mixer page, MIDI CCs, live meters; includes `io-mixer` and `io-mixer-ids` | pushed, no PR |
+| `ddr2-bench` | fork #6 research ([sharc/ddr2-speed.md](sharc/ddr2-speed.md)), its test benches, `tools/unit/`; includes `io-mixer-page` and `dev-tooling` | pushed, no PR |
+| `dev-tooling` | Ghidra projects, parallel tests, tests clean on Windows ([../tooling.md](../tooling.md)) | pushed, no PR |
+| `usb-monitor-send-volume` | upstream PR #228: the Volume knob on the Send jacks (fixes #226; also fixes #227) | pushed |
+| `research-dsp-room`, `tests-on-windows` | earlier research (48-bit ISA runs from DDR2) and test fixes | pushed |
+
+The fork's own issues: #1 universal mixer (the I/O mixer), #2 every control MIDI-mappable, #3 tempo-synced tremolo pan, #4
+pitch-shifted multi-tap sequencer delay, #5 USB host-brain expansion, #6 time-insensitive DSP code in DDR2.
+
+## I/O mixer (fork #1, `io-mixer-page`)
+
+Design and findings: [features/io-mixer.md](features/io-mixer.md), [features/mixer-screen.md](features/mixer-screen.md).
+
+**What is built and checked on the unit** (image `HXtra_meters_7` and earlier):
+- **The Mixer page.** It takes over the whole screen, hosted in the Global Settings view, opened by a long-press "Mixer"
+  footswitch function (FS6..FS10) or the Global Settings entry, and left with VIEW.
+  - **Controls:** knobs 1..3 and the Lower Knob set A L, A R, B L, B R of the current output; the Upper Knob sets that
+    output's overall level (-60..+12 dB); PAGE steps through the outputs and wraps.
+  - **Knob press** toggles a level between its default and the other end (0 dB / Off).
+- **MIDI CCs** (window 82-119 or 90-127, 38 CCs): sweeps to about 550 CCs a second pass.
+- **L/R mapping:** Main ch 0 = L, phones ch 0 = L.
+- **Live meters:** peaks and clip for six outputs and four inputs, read after the faders, shown at the bottom of the Mixer
+  pages and as a top strip (footswitch function "Meters"). The panel flicker is fixed (`scan_wait`).
+
+**The user's design answers** (2026-11-29), to follow when continuing:
+- Levels are set on the unit, never fixed at build time. The Volume knob affects every output.
+- Paths A+B merged must still reach Main, Send and phones at once, fully configurable.
+- Every level is MIDI-adjustable. Levels are -inf and -60..+12 dB in 1 dB steps.
+- Knob vs phones: a choice inside the stock Volume Knob Controls setting if possible.
+- Order: the mixer page, then the Input Mixer, then the Split Mixer. Per-preset storage, or mixer options on the presets'
+  Input/Output blocks, comes after the global page.
+- A web-page option only once the feature is complete.
+- Send follows the Volume knob when Volume Knob Controls includes it (agreed). A later option could let Send ignore the knob.
+
+**Decisions still open**
+1. The MIDI CC window: confirm 38 CCs, 82-119 or 90-127, with the Input Mixer's levels last.
+2. Input Mixer levels are stored in bits 24..30 of containers 114, 115, 116, 132, 63, 74, 78, 101 (not yet tested across a
+   power-cycle): accept, or relocate?
+3. Remove the phones-mode option (mode 1)?
+4. Coordinate with upstream's Phones block PR #224.
+5. Merge plan: what goes upstream from `io-mixer-page`, and in what pieces. The widened virtual IDs (`io-mixer-ids`, 0xcc..0x17d)
+   need review first; everything builds on them.
+6. EXP 1/2 driving mixer levels: feasible (they reach the same controller dispatch, `0x28dde408`; io-mixer.md). Wanted?
+
+**Unit checks still to do**
+- **A stuck-levels state.** Seen once: every level change was ignored by the DSP until a reboot. Not reproduced. Next time,
+  read `um_level_now`'s handle.
+- **Persistence.** Mixer levels survive a power-cycle and a stock boot; the guards read old values as unset.
+- **Input Mixer.**
+  - Every Input select with Off is stock; On routes Return to path A.
+  - Input Sidechain still keys; bits 24..30 persist; DSP % unchanged.
+  - The user wants mono/stereo-preset and one-/two-input cases added to the tests.
+- **Main+Snd.** Path A Out Main+Snd (`main_send.asm` `MAIN_FLIP`) may send L/R swapped to Send, since it relied on the old
+  "Main ch 1 = L" reading. Also confirm Send ch 0 = L.
+- **SEND meter.** It shows only onsets in the user's "Mix" preset (path B's gate?).
+- **Input meters.** Checked with a synth on Input; recheck after any meter change.
+- **Feel.**
+  - Enum settings on the page need about 4 clicks in one burst.
+  - A turn right after a page change was dropped once.
+  - Physical knob feel.
+- **Split Mixer probe** (not built): is Input B a second `0x600000` composite, and which input runs first in a block?
+- **Test steps for the user.** Input Sidechain and USB monitoring had none; write them.
+
+**Research leads** (features/io-mixer.md):
+- New mixer sources for issues #190, #207, #148, #192: Aux In -> Main is root m24 -> m25 `0x25e8`, Main's stereo bus 2,
+  before the Global EQ. #207 means redirecting m25's call to bus 1 (phones).
+- A FOH Send for #133: add `main_send`'s `S_USB12` (Main before the EQ and the knob) into Send instead of `S_MAIN`.
+- Next offline: the dry Main inputs (USB 5/6) inside `0x600000`, for #190 and #148.
+
+## DDR2 and DSP headroom (fork #6, `ddr2-bench`)
+
+Everything measured so far is in [sharc/ddr2-speed.md](sharc/ddr2-speed.md). Next:
+1. Finish the per-preset sweep of where a block's time goes (graph, background, idle) and decide how much background code DDR2
+   can take.
+2. Count the remaining ~5,200 safe-cold words (a hook for other prologues, or one at each run's first instruction).
+3. Trial-move the ~870 confirmed-cold words; check boot, preset loads and the control paths.
+4. Candidates in the note's list (NAM's cold code, our own once-a-block code, stock primitives with short loops).
+
+## Upstream
+
+- #227: reproduced and fixed by PR #228 ([sharc/usb-routing.md](sharc/usb-routing.md)); no information needed from the
+  reporter.
+- Planning other open upstream issues is out of scope for now (the user, 2026-11-29); existing plans are in
+  [issue-plans.md](issue-plans.md).
+
+## Ideas to look at later
+
+- Mixer level labels that read source to destination ("A Left > Main L").
+- A test preset for routing order: 2 Stereo Dual Delays, one per path (A: L 0 ms, R 250 ms; B: L 500 ms, R 750 ms). Listen
+  to the order of the repeats.

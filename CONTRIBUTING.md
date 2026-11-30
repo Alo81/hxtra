@@ -10,6 +10,7 @@ Thanks for helping HXtra grow. Bug reports, feature ideas, research findings and
 
 - Read [How HXtra works](docs/architecture.md) and the [research index](docs/research/INDEX.md).
 - Set up a checkout and a stock firmware file as in [Building HXtra](docs/building.md).
+- See [Development tooling](docs/tooling.md) for what else helps: parallel tests, Ghidra projects of the stock firmware (M4 and SHARC) with a decompile script, and Claude Code's Ghidra tools.
 
 ## Rules
 
@@ -28,6 +29,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/pytest -m "not firmware"                # HXtra's tests, without a stock file
 HX_STOMP_HXF=path/to/HX_Stomp_v3.80.0_0x103966115.hxf .venv/bin/pytest   # and the firmware tests: the full run before a merge
 .venv/bin/pytest -m nam                           # upstream's NAM A2 Lite tests (slow: the kernel in the simulator)
+.venv/bin/pytest -n auto                          # any of these on every core (pytest-xdist; docs/tooling.md)
 ```
 
 Upstream's NAM A2 Lite tests (`test_nam_lite`, `test_multi_kernel`, `test_web_parity`, `test_patch_amp`, `test_web_i18n`) carry the `nam` marker and are skipped unless the `-m` expression names `nam` (`tests/conftest.py`). The firmware MD5 test still covers NAM A2 Lite's bytes in every build. GitHub Actions runs one `test` job on Python 3.13 for every push and pull request. On pushes to `main` and `next`, and on pull requests that touch `src/`, `tools/`, `tests/`, `build.py` or `web/firmware-worker.js`, it runs the full suite and `-m nam`, firmware tests included; otherwise, and on pull requests from forks (they get no secrets), it runs `-m "not firmware"` and `-m "nam and not firmware"`, and the firmware tests run before the merge instead. The firmware tests need your own stock HX Stomp file (`HX_STOMP_HXF`) and are skipped without one. They build the whole `.hxf` and compare its MD5 with the one pinned in `tests/test_firmware.py`, so a changed byte anywhere in the firmware fails until the pin is updated on purpose. `web/firmware-worker.js` carries the same pin.

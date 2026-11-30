@@ -22,6 +22,8 @@ The repository's tools and the build switches. Status tags as in [conventions.md
 | `tools/m4asm.py` | Assemble a Thumb-2 `.s` with clang (`HX_CLANG`, Apple's Command Line Tools or `PATH`): its `.text` and symbols; refuses relocations. |
 | `tools/sharc/sasm.py`, `ssim.py` | SHARC assembler and simulator. |
 | `tools/sharc/visa_dis.py` | SHARC disassembler for Entry 2: 48-bit ISA in PM (`--pm`) and VISA at short-word addresses ([sharc/visa.md](sharc/visa.md)). |
+| `tools/sharc/hotcold.py` | Entry 2's internal code split by what reaches it (process code, interrupts, reset, control, data-table pointers), following calls, jumps and code addresses loaded as constants. `tools/ghidra-scripts/setup_projects.py` makes a function at each root it finds. |
+| `tools/ghidra-scripts/` | Ghidra projects of the stock M4 app and SHARC boot stream (`setup_projects.py`), an ELF of Entry 0 with the repo's names (`m4_elf.py`), names for the SHARC functions from the model and registry tables (`dsp_names.py`), decompiling from a shell (`decomp.py`), and the ghidra-sharc patch (loader and calling convention); [../tooling.md](../tooling.md). |
 | `tools/hxf_ram.py`, `tools/ramboot/` | Run an image from RAM over USB. |
 | `src/sharc/frame_probe.asm` | DSP-side wrapper and frame-tail writer of the GR meter, beside the NAM kernel. |
 | `src/m4/gr_meter.s` | M4 receive hook, Home constructor and paint hooks, and the Edit view's two paints: the ten-light GR meter and its Position, Direction and Thickness settings. |

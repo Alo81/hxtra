@@ -12,7 +12,7 @@ def slug(heading):
 
 
 def anchors(path):
-    text = re.sub(r"```.*?```", "", path.read_text(), flags=re.S)
+    text = re.sub(r"```.*?```", "", path.read_text(encoding="utf-8"), flags=re.S)
     return {slug(h) for h in re.findall(r"^#+ (.+)$", text, flags=re.M)}
 
 
@@ -23,7 +23,7 @@ def docs():
 
 
 def test_index_lists_every_note():
-    listed = {(RESEARCH / m).resolve() for m in LINK.findall((RESEARCH / "INDEX.md").read_text())}
+    listed = {(RESEARCH / m).resolve() for m in LINK.findall((RESEARCH / "INDEX.md").read_text(encoding="utf-8"))}
     missing = [str(p.relative_to(RESEARCH)) for p in RESEARCH.rglob("*.md") if p.name != "INDEX.md" and p.resolve() not in listed]
     assert not missing
 
@@ -31,7 +31,7 @@ def test_index_lists_every_note():
 def test_relative_links_resolve():
     broken = []
     for doc in docs():
-        for target in LINK.findall(doc.read_text()):
+        for target in LINK.findall(doc.read_text(encoding="utf-8")):
             if re.match(r"[a-z]+:", target):
                 continue
             path, _, anchor = target.partition("#")

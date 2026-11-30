@@ -10,7 +10,7 @@ URL = "https://wisemandenny.github.io/hxtra/web/features.html"
 
 
 def page():
-    return PAGE.read_text()
+    return PAGE.read_text(encoding="utf-8")
 
 
 def ids():
@@ -19,13 +19,13 @@ def ids():
 
 def test_links_to_the_page_reach_a_section():
     docs = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", *(ROOT / "docs").glob("*.md")]
-    broken = [f"{d.name}: #{a}" for d in docs for a in re.findall(re.escape(URL) + r"#([\w-]+)", d.read_text())
+    broken = [f"{d.name}: #{a}" for d in docs for a in re.findall(re.escape(URL) + r"#([\w-]+)", d.read_text(encoding="utf-8"))
               if a not in ids()]
     assert not broken
 
 
 def test_readme_watch_demo_badges_link_to_the_page():
-    readme = (ROOT / "README.md").read_text()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
     badges = re.findall(r'<a href="([^"]+)"><img src="docs/assets/icons/watch-demo.svg"', readme)
     assert len(badges) == readme.count("watch-demo.svg") > 0
     assert all(b.startswith(URL + "#") for b in badges)
@@ -122,4 +122,4 @@ def test_every_language_has_every_string_with_the_same_tags():
 
 def test_language_names_match_the_setup_page():
     names = lambda html: html.split("var LANG_NAMES = {")[1].split("};")[0]
-    assert names(page()) == names((ROOT / "web" / "index.html").read_text())
+    assert names(page()) == names((ROOT / "web" / "index.html").read_text(encoding="utf-8"))

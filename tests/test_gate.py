@@ -395,7 +395,7 @@ def test_gate_build(tmp_path, flags):
     if not stock:
         pytest.skip('HX_STOMP_HXF is not set')
     out = tmp_path / 'gate.hxf'
-    env = {k: v for k, v in os.environ.items() if not k.startswith('HX_') or k == 'HX_STOMP_HXF'} | {f: '1' for f in flags.split()}
+    env = {k: v for k, v in os.environ.items() if not k.startswith('HX_') or k in ('HX_STOMP_HXF', 'HX_BUILD_DIR')} | {f: '1' for f in flags.split()}
     r = subprocess.run([sys.executable, str(ROOT / 'build.py'), stock, '-o', str(out), '--no-check'],
                        capture_output=True, text=True, cwd=ROOT, env=env)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -436,7 +436,7 @@ def test_build_without_the_flag_has_no_gate(tmp_path, monkeypatch):
 
 
 def test_web_worker_runs_the_gate_between_the_metronome_and_the_gr_knobs():
-    js = (ROOT / 'web/firmware-worker.js').read_text()
+    js = (ROOT / 'web/firmware-worker.js').read_text(encoding="utf-8")
     at = lambda s: js.index(s, js.index('step(5,'))
     assert at('"tools/patch_click.py", "build/') < at('"tools/patch_gate.py", "build/') < at('"tools/patch_comp.py", "build/')
     assert 'flags.indexOf("HX_FX_GATE")' in js

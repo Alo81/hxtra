@@ -29,7 +29,7 @@ def overlap(a, b):
 
 
 def test_layout_is_that_of_the_kernel_build_py_builds():
-    tree = ast.parse((ROOT / 'build.py').read_text())
+    tree = ast.parse((ROOT / 'build.py').read_text(encoding="utf-8"))
     kernel = next(ast.literal_eval(n.value) for n in tree.body
                   if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', None) == 'KERNEL')
     for slots in (3, 2):
@@ -148,7 +148,7 @@ def test_slots_build(tmp_path, flags):
     if not stock:
         pytest.skip('HX_STOMP_HXF is not set')
     out = tmp_path / 'slots.hxf'
-    env = {k: v for k, v in os.environ.items() if not k.startswith('HX_') or k == 'HX_STOMP_HXF'}
+    env = {k: v for k, v in os.environ.items() if not k.startswith('HX_') or k in ('HX_STOMP_HXF', 'HX_BUILD_DIR')}
     env.update(f.split('=', 1) if '=' in f else (f, '1') for f in flags.split())
     r = subprocess.run([sys.executable, str(ROOT / 'build.py'), stock, '-o', str(out), '--no-check'],
                        capture_output=True, text=True, cwd=ROOT, env=env)

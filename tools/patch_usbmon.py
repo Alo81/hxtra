@@ -241,6 +241,7 @@ def patch_dsp(l6ia_bytes, log=print):
         ldr += pa.wrap_primitive(e2, f'{JACK:#x}:{JACK_PROC:#x}', syms['ENTRY_2A94'])
         ldr += pa.wrap_primitive(e2, f'{RETURN:#x}:{RETURN_PROC:#x}', syms['ENTRY_2A97'])
     if os.environ.get(BENCH_FLAG) and '//@@ENTRIES ' in _bench_text():     # cold_count: JUMPs to its stubs over stock entries
+        import sys
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sharc'))
         import cold_count
         ldr += cold_count.entry_blocks(_bench_text(), syms)

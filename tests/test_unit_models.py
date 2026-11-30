@@ -42,3 +42,24 @@ def test_an_amp_with_a_cab_half_takes_its_kind():
     ir_cab = next(x for x in m.values() if x['category'] == 'cab_ir_interp')
     b = models.block(amp, cab=ir_cab)[20]
     assert b[9] == 33 and b[24][26] == ir_cab['id']
+
+
+@pytest.mark.firmware
+def test_flagged_models_are_kind_24_without_trails():
+    m = ms()
+    pp = models.block(m[573])[20]                    # Poly Pitch: the unit rewrote kind 1 to 24 (2026-11-30)
+    assert pp[9] == 24 and pp[11][2] == len(m[573]['params']) == pp[11][3]
+    assert models.block(m[575])[20][9] == 1          # Poly Wham is not flagged
+    assert sum(x['flagged'] for x in m.values()) == 15
+
+
+@pytest.mark.firmware
+def test_testpresets_build_from_base():
+    import json
+    import testpresets
+    m = ms()
+    base = json.load(open(os.path.join(testpresets.PRESETS_DIR, 'base.json'), encoding='utf-8'))
+    out = testpresets.build('delays_reverb', m, base)
+    grid = out['preset']['0']['22']
+    assert [e['19'] for e in grid] == [0, 6, 6, 6, 8, 8, 8, 8, 8, 1, 2, 8, 8, 8, 8, 8, 8, 8, 8, 3]
+    assert grid[2]['20']['11']['4'][1] == pytest.approx(0.7) and grid[2]['20']['11']['4'][1] != 0.7   # float32

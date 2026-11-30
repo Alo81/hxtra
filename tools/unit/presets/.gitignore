@@ -1,0 +1,3 @@
+# built by tools/unit/testpresets.py from the image the unit runs
+*.json
+!base.json

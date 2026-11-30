@@ -89,13 +89,14 @@ to DDR2 for free; busy background code can't. Next:
 4. Deway's USB timeouts with 21% idle left: the scheduler's task priorities.
 5. Candidates in the note's list (NAM's cold code, our own once-a-block code, stock primitives with short loops).
 
-## Test presets (planned)
+## Test presets
 
 A standard set for benches and QA, loaded into the edit buffer from files; any that must live on the unit go from the last bank
-backwards (42C, 42B, ...). Blocks from `tools/unit/models.py` (the firmware's own model table and parameter records; 112 of the
-142 models in the user's presets come out exactly as stored, the rest are listed there). Planned: thru, heaviest DSP, Poly, both
-loopers, long delays and a big reverb, the fork's features (FX Loop gate, Input Sidechain, Metronome, GR meter, NAM at most 2),
-routing (A/B split, mono/stereo, one or two inputs, Send/Return), snapshots and controllers.
+backwards (42C, 42B, ...). Blocks from `tools/unit/models.py` (the firmware's own model table and parameter records; 131 of the
+142 models in the user's presets come out exactly as stored, the rest are listed there). Built by `tools/unit/testpresets.py`;
+nine load and read back exactly (2026-11-30): thru, both Poly engines, both loopers, long delays and reverb, NAM x2 and the
+Metronome, FX Loop + Noise Gate + compressor, and an A/B split. Still to add: the heaviest-DSP preset, routing beyond A/B
+(mono/stereo, one or two inputs, Send/Return), snapshots with differing values, and controllers.
 
 ## Upstream
 

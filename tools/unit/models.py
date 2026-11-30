@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """models.py: the unit's effect models as presets name them, read from the stock firmware itself (no model data in the repo):
   - Entry 0's static model table: each preset model ID (a block's body key 8, or 24.25), its symbolic name, its DSP cost;
+  - Entry 0's UI Model Info Table (44-byte rows): byte 36 set marks the 15 models a preset stores as kind 24, without Trails;
   - Entry 3's model records: category and subcategory, display name, and the parameters in the order a preset stores them (name,
     type, range, default; presetParamCount where a model stores fewer than it has).
 A preset block stores those values in that order, plus Trails last for the delays, reverbs and FX loops (kind 8 and 9). Its kind
@@ -32,7 +33,9 @@ KIND_ALSO = {'amp': (18, 33), 'delay': (24,), 'dynamics': (24,), 'cab': (16,), '
 AMP_WITH_CAB = {'cab': 18, 'cab_ir_interp': 33}  # an amp block with a cab half (24.26): 18 a legacy cab's, 33 a 3.5 cab's
 # Seen in the user's presets and not modelled here (copy a real block for these): a cab block's one more value (16), a dual
 # cab's kind 16 and a dual 3.5 cab's 32, IRs' 20, Return 2's kind 3 and a stereo return's 6, a stereo send's 29, kind 24 on
-# some newer delays and dynamics, and the Noise Gate's one more value (the fork's Input Sidechain, HX_GATE_SC).
+# and the Noise Gate's one more value on a stock image (a built one has the fork's Input Sidechain in Entry 3).
+KIND_FLAGGED = 24                                # UI Model Info Table byte 36 set: matched 545 of 545 blocks in the user's presets
+KIND_BY_ID = {181: 1}                    # the fork's Metronome: no category in Entry 3 (block category 0x19)
 TRAILS = {'delay', 'reverb', 'fxloop'}           # one more value, Trails, after the model's own
 ENTRY_TYPE = {'looper': 7}                       # a block's entry type (key 19): 6, a looper's 7
 
@@ -65,6 +68,10 @@ def load(path=None):
     tab = struct.unpack('<I', at(dev.TAB1_BASE_PTRS[0], 4))[0]
     _, count = pa._decode_thumb_movw(at(dev.TAB1_CNT_INSN, 4))
     raw = at(tab, 12 * count)
+    tab2 = struct.unpack('<I', at(dev.TAB2_BASE_PTR, 4))[0]
+    _, count2 = pa._decode_thumb_movw(at(dev.TAB2_CNT_INSN, 4))
+    raw2 = at(tab2, 44 * count2)
+    flagged = {strings[struct.unpack_from('<I', raw2, 44 * i)[0]] for i in range(count2) if raw2[44 * i + 36]}
     out = {}
     for i in range(count):
         name_idx, pid, _, cost = struct.unpack_from('<IHHI', raw, 12 * i)
@@ -76,7 +83,8 @@ def load(path=None):
                   for p in r.get('params', [])]
         n = int(meta['presetParamCount']) if meta.get('presetParamCount') else len(params)
         out[pid] = dict(id=pid, name=name, display=meta.get('displayName') or r.get('displayName'), cost=cost,
-                        category=meta.get('category'), subcategory=meta.get('subcategory'), params=params[:n])
+                        category=meta.get('category'), subcategory=meta.get('subcategory'), params=params[:n],
+                        flagged=name in flagged)
     return out
 
 
@@ -84,9 +92,9 @@ def block(m, values=None, enabled=True, cab=None):
     """A block entry (key 19 type, key 20 body) for model m with its default values (or values), as hx_ctl's preset JSON has
     it; an amp with cab (another model, a cab or 3.5 cab) as its cab half."""
     vals = list(values) if values is not None else [p['default'] for p in m['params']]
-    if values is None and m['category'] in TRAILS:
+    if values is None and m['category'] in TRAILS and not m.get('flagged'):
         vals.append(False)
-    kind = KIND.get(m['category'])
+    kind = KIND_FLAGGED if m.get('flagged') else KIND_BY_ID.get(m['id'], KIND.get(m['category']))
     if cab is not None:
         assert m['category'] == 'amp', 'only an amp takes a cab half'
         kind = AMP_WITH_CAB[cab['category']]
@@ -115,7 +123,7 @@ def main(argv):
     elif argv[:1] == ['show']:
         m = ms[int(argv[1])]
         print(f"{m['id']} {m['name']} ({m['display']}): {m['category']}/{m['subcategory']}, DSP cost {m['cost']}, "
-              f"kind {KIND.get(m['category'])}{' (also ' + str(KIND_ALSO[m['category']]) + ')' if m['category'] in KIND_ALSO else ''}")
+              f"kind {KIND_FLAGGED if m['flagged'] else KIND.get(m['category'])}{' (also ' + str(KIND_ALSO[m['category']]) + ')' if m['category'] in KIND_ALSO else ''}")
         for i, p in enumerate(m['params']):
             print(f"  {i:2d} {p['name']:16s} {p['display'] or '':14s} type {p['type']} default {p['default']!r:10} "
                   f"range {p['min']!r}..{p['max']!r}")

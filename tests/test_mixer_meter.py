@@ -19,6 +19,7 @@ SHOWING = 0x28e5e000                        # a stand-in for mixer_page.s mp_sho
 FRAME = 0x28a00000
 FB0, FB_SIZE, FB_INDEX = 0x28d1ce98, 0x25800, 0x281f322c
 REDRAW = 0x28db8508
+LCD, UPCURR, CLOCK = 0x40008000, 0x4000802c, 0x28da6458
 Y0 = 210
 _code = {}
 
@@ -39,12 +40,24 @@ class Strip:
         code, self.sym = _code[key]
         self.m = m4emu.M4(code, MOD)
         self.m.stub(REDRAW)
+        self.m.map(LCD, 0x1000)
+        self.m.u32(UPCURR, 0)                 # the panel reading no framebuffer
+        self.us, self.scan_left = 0, None     # the clock; after this many more reads of it, the panel leaves (None: never)
+        self.m.stub(CLOCK, self._clock)
         self.page = -1
         if showing:
             self.m.stub(SHOWING, lambda m: m.reg('r0', self.page))
         self.m.u32(TOGGLE, 0)
         self.m.u32(FB_INDEX, 0)
         self.count = 0
+
+    def _clock(self, m):
+        self.us += 1000
+        m.reg('r0', self.us)
+        if self.scan_left is not None:
+            self.scan_left -= 1
+            if self.scan_left <= 0:
+                m.u32(UPCURR, 0)
 
     def on(self, v=1):
         self.m.u32(TOGGLE, v)
@@ -263,3 +276,28 @@ def test_colours_are_the_lcd_pixel_order():
     for c in (mm.RED, mm.GREEN, mm.YELLOW, mm.STALE):
         r, g, b = image_store.pixel_rgb(mm.rgb565(c))
         assert abs(r - (c >> 16)) < 9 and abs(g - (c >> 8 & 255)) < 5 and abs(b - (c & 255)) < 9, hex(c)
+
+
+def test_the_restore_waits_while_the_panel_still_reads_the_buffer(m4emu):
+    """A buffer shown last stays on the panel until its next frame: the restore waits for UPCURR to leave it, at most
+    SCAN_WAIT (25 ms), so the strip's rows never go back to the views' on screen (the flicker seen on the unit)."""
+    s = Strip(m4emu)
+    s.on()
+    s.frame([0.5] * 10)
+    fb = s.paint(0)
+    s.m.u32(FB_INDEX, 1)
+    s.m.u32(UPCURR, FB0 + FB_SIZE + 0x1000)        # the panel in the middle of buffer 1
+    s.scan_left = 5
+    s.m.log.clear()
+    s.m.call(s.sym['mm_restore'] + MOD, 0x281f3230)
+    assert s.m.stray is None
+    assert s.m.u32(UPCURR) == 0 and len(s.m.calls(CLOCK)) == 5, 'polled until the panel left'
+    s.m.u32(UPCURR, FB0 + FB_SIZE + 0x1000)
+    s.scan_left = None
+    s.m.log.clear()
+    s.m.call(s.sym['mm_restore'] + MOD, 0x281f3230)
+    assert len(s.m.calls(CLOCK)) == 26, 'gave up after 25 ms'
+    s.m.u32(UPCURR, FB0 + 0x1000)                  # the panel on another buffer: no wait
+    s.m.log.clear()
+    s.m.call(s.sym['mm_restore'] + MOD, 0x281f3230)
+    assert len(s.m.calls(CLOCK)) == 1

@@ -5,7 +5,8 @@
 @   words 220..229 the ten meters' peaks (floats, bit 31 a held clip), halfwords swapped (src/sharc/io_mix.asm X_METER). It keeps
 @   them (with no new count for STALE frames, the meters read nothing and the line under the strip turns red), and while the
 @   strip shows asks for a paint every 32 frames (about 30 a second), and once when it goes away.
-@ - mm_restore, after the UI loop's lock before it paints a buffer: when the strip was drawn into the last buffer shown, the buffer
+@ - mm_restore, after the UI loop's lock before it paints a buffer (once the panel has left it: scan_wait): when the strip was
+@   drawn into the last buffer shown, the buffer
 @   about to be painted is that one's copy (the loop's GPDMA copies each shown buffer into the next), so the strip's rows go back
 @   to what was under it (save), and the views paint over the stock pixels.
 @ - mm_show, before the UI loop shows the buffer it painted (r0): keeps the strip's rows (save) and draws the strip over them:
@@ -27,6 +28,10 @@
 .equ FB0, 0x28d1ce98                @ the three framebuffers, 0x25800 bytes each
 .equ FB_SIZE, 0x25800
 .equ FB_INDEX, 0x281f322c           @ the one the UI loop paints next
+.equ LCD_UPCURR, 0x4000802c         @ the address the LCD controller reads now: a buffer shown last stays on the panel until the
+                                    @ next frame starts (UPBASE, 0x40008010, takes a new buffer only then)
+.equ CLOCK, 0x28da6459              @ () -> µs
+.equ SCAN_WAIT, 25000               @ µs at most to wait for the panel to leave a buffer: more than a frame
 .equ REDRAW, 0x28db8509             @ (list B, list A): ask the UI loop for a paint
 .equ TAG, 0x4d
 .equ STALE, 512                     @ frames with no new count from the DSP: the meters read nothing
@@ -140,11 +145,33 @@ mm_restore:                         @ the strip's rows of the buffer about to be
     ldr r1, =FB_SIZE
     ldr r2, =FB0
     mla r0, r0, r1, r2
+    bl scan_wait
     ldr r1, [r4, #D_Y]
     add r0, r1                      @ its strip, where it was drawn
     add.w r1, r4, #D_SAVE
     bl copy_in
 1:  pop {r4, pc}
+
+.thumb_func
+scan_wait:                          @ r0 a buffer (kept): returns once the panel is not reading it, or after SCAN_WAIT
+    push {r4-r6, lr}                @ (on the unit a third of the restores found it still on the panel: without this the
+    mov r4, r0                      @ strip's rows went back to the views' while the panel showed them, a flicker)
+    ldr r5, =CLOCK
+    blx r5
+    mov r6, r0
+1:  ldr r2, =LCD_UPCURR
+    ldr r2, [r2]
+    subs r2, r2, r4
+    ldr r3, =FB_SIZE
+    cmp r2, r3
+    bhs 2f
+    blx r5
+    subs r0, r0, r6
+    ldr r3, =SCAN_WAIT
+    cmp r0, r3
+    blo 1b
+2:  mov r0, r4
+    pop {r4-r6, pc}
 
 .thumb_func
 copy_in:                            @ r1 save -> the strip at r0 (320 columns of 15 words)

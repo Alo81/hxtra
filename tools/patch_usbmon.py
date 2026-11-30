@@ -253,7 +253,7 @@ def patch_dsp(l6ia_bytes, log=print):
         import importlib
         entry_count = importlib.import_module('entry_count')
         ldr += entry_count.entry_blocks(_bench_text(), syms)
-        log('[+] Entry 2: entry_count stubs at %d entries' % _bench_text().split('//@@HOOKS ')[1].split('\n')[0].count(':') + ' entries')
+        log('[+] Entry 2: entry_count stubs at %d entries' % _bench_text().split('//@@HOOKS ')[1].split('\n')[0].count(':'))
     log(f"[+] Entry 2: the mode word is DM {syms['USB_MODE']:#x}")
     new, _, _ = pa.l6ia.rebuild_archive(l6ia_bytes, {2: pa.l6ia.swap32(pa.inject_sharc_ldr_blocks(e2, ldr))})
     return new

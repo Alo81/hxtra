@@ -119,6 +119,38 @@ So directly reachable cold code is about 3,600 words (reset-only plus control-on
 the internal code is reached only through indirect calls (`CALL (M,I)`, `JUMP (M,I)`), which the walk does not follow: resolving
 those (the C function-pointer tables in DM, which `tag 4` data holds) is the next step before a full hot/cold map.
 
+### Corrected split: PC-relative branches and function pointers [verified offline, 2026-11-30: `tools/sharc/hotcold.py`]
+
+The two tables above missed VISA's PC-relative branches (`JUMP (PC, x)`, most of the compiled C's control flow) and treated
+them as dead ends; read them as superseded. With those followed, the vector table's roots, and every code address that reached
+code loads as a constant (a function pointer) followed to a fixpoint:
+
+| Reached from | Words |
+| --- | --- |
+| process code or an interrupt handler: **hot** | 26,209 |
+| reset (boot, the background loop), not hot | 15,330 |
+| control and set-up pointers only | 2,926 |
+| only from the 320 code addresses stored in initialised data (tables whose users are not known) | 7,429 |
+| (overlaps make these sum past the 50,169 total) | |
+
+- **Safe cold**: reached from reset or control code, and from no hot root and no data-table pointer: **11,467 words** (2,249 ISA
+  instructions, 16,188 VISA parcels). The largest runs: `0x16f820..0x1703be`, `0x16e383..0x16ec81`, `0x1738ec..0x1740e4`,
+  `0x174bbd..0x174fb5`, `0x173508..0x173818`, `0x1729d5..0x172ca0`, the ISA FFT-like kernels `0x8c7c3..0x8ca80` (called by
+  CJUMP from `0x16e7f7`, `0x16e95c`, `0x16ec36`).
+- "Safe" is a static bound, not proof: an indirect call (`CALL (M,I)`, `CJUMP (M,I)`; 25 sites in hot code, 41 in reset code)
+  through a pointer built at run time or kept on the heap can still reach any of it every block. A wrong guess costs DSP time
+  (about 3.5 cycles an instruction instead of 1), never correctness.
+- Block 3's free room beside 3 NAM slots is about 500 words, so even a quarter of the safe-cold set is several times that.
+
+### How to confirm on the unit (needs a RAM run)
+
+1. **Hit counters**: in a test image, put a one-instruction trampoline at the entry of each large safe-cold run (a jump to a
+   stub in the patch area that increments a DM counter and jumps back), and write the counters to bench frame words 230..239
+   like the DDR2 bench. Play audio, change presets, turn knobs; a function whose counter rises with blocks rather than with
+   control events is hot.
+2. **Move one**: copy the biggest confirmed-cold run to DDR2 (tag 10 space past `0x30d06f`), rewrite its absolute CJUMP callers
+   and its absolute references, and fill the old range with the patch's own code. Check preset-load time and the bench cycles.
+
 ## Candidates, by words freed for the cost
 
 1. **NAM's cold code to DDR2** [hypothesis: not built; its loops are small, so they run from the cache]: 309 instructions (about 464 words) at the top of Block 3
@@ -157,7 +189,7 @@ those (the C function-pointer tables in DM, which `tag 4` data holds) is the nex
 
 - Build candidate 1 behind its own flag, check a model load's worst block with the DSP meter, and listen for a glitch at load.
 - Candidate 2 when the GR meter is next touched.
-- Candidate 6's call graph: find the block-processing entry and the interrupt vectors in Entry 2, then hot and cold sets.
+- Candidate 6: hit counters on the safe-cold runs (above), then move one run as a trial.
 - Candidate 5's survey: the process code of the primitives the most-used models call, their sizes and loop shapes, ranked by
   internal words freed for DSP cost added.
 - If a stock model's code is ever moved, raise its Table 1 cost by its factor (1.2 for a short loop's code, up to 3.5..5.5 for

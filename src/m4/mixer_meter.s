@@ -28,10 +28,10 @@
 .equ FB0, 0x28d1ce98                @ the three framebuffers, 0x25800 bytes each
 .equ FB_SIZE, 0x25800
 .equ FB_INDEX, 0x281f322c           @ the one the UI loop paints next
-.equ LCD_UPCURR, 0x4000802c         @ the address the LCD controller reads now: a buffer shown last stays on the panel until the
-                                    @ next frame starts (UPBASE, 0x40008010, takes a new buffer only then)
+.equ LCD_UPBASE, 0x40008010         @ the buffer the LCD controller takes at its next frame
+.equ LCD_UPCURR, 0x4000802c         @ the address it reads now: a buffer shown last stays on the panel until the next frame
 .equ SLEEP, 0x28e24c59              @ (µs): the task sleeps, so others run
-.equ SCAN_WAIT, 25                  @ ms at most to wait for the panel to leave a buffer: more than a frame
+.equ SCAN_WAIT, 50                  @ ms at most to wait for the panel to leave a buffer: more than two frames
 .equ REDRAW, 0x28db8509             @ (list B, list A): ask the UI loop for a paint
 .equ TAG, 0x4d
 .equ STALE, 512                     @ frames with no new count from the DSP: the meters read nothing
@@ -153,18 +153,22 @@ mm_restore:                         @ the strip's rows of the buffer about to be
 1:  pop {r4, pc}
 
 .thumb_func
-scan_wait:                          @ r0 a buffer (kept): returns once the panel is not reading it, sleeping 1 ms at a time,
-    push {r4-r6, lr}                @ or after SCAN_WAIT sleeps (on the unit a third of the restores found it still on the
-    mov r4, r0                      @ panel: without this the strip's rows went back to the views' while the panel showed
-    movs r5, #SCAN_WAIT             @ them, a flicker)
-    ldr r6, =SLEEP
-1:  ldr r2, =LCD_UPCURR
+scan_wait:                          @ r0 a buffer (kept): returns once the panel neither reads it nor takes it next, sleeping 1 ms
+    push {r4-r6, lr}                @ at a time, or after SCAN_WAIT sleeps. On the unit a third of the restores found the
+    mov r4, r0                      @ buffer still on the panel, and with fast paints (a knob turned) the driver, which keeps
+    movs r5, #SCAN_WAIT             @ only the newest buffer shown, left an older one as the next (UPBASE): either way the
+    ldr r6, =SLEEP                  @ strip's rows went back to the views' while the panel showed them, a flicker
+1:  ldr r2, =LCD_UPBASE
+    ldr r2, [r2]
+    cmp r2, r4
+    beq 3f
+    ldr r2, =LCD_UPCURR
     ldr r2, [r2]
     subs r2, r2, r4
     ldr r3, =FB_SIZE
     cmp r2, r3
     bhs 2f
-    mov.w r0, #1000
+3:  mov.w r0, #1000
     blx r6
     subs r5, #1
     bne 1b

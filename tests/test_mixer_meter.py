@@ -19,7 +19,7 @@ SHOWING = 0x28e5e000                        # a stand-in for mixer_page.s mp_sho
 FRAME = 0x28a00000
 FB0, FB_SIZE, FB_INDEX = 0x28d1ce98, 0x25800, 0x281f322c
 REDRAW = 0x28db8508
-LCD, UPCURR, SLEEP = 0x40008000, 0x4000802c, 0x28e24c58
+LCD, UPBASE, UPCURR, SLEEP = 0x40008000, 0x40008010, 0x4000802c, 0x28e24c58
 Y0 = 210
 _code = {}
 
@@ -56,6 +56,7 @@ class Strip:
             self.scan_left -= 1
             if self.scan_left <= 0:
                 m.u32(UPCURR, 0)
+                m.u32(UPBASE, 0)
 
     def on(self, v=1):
         self.m.u32(TOGGLE, v)
@@ -278,7 +279,7 @@ def test_colours_are_the_lcd_pixel_order():
 
 def test_the_restore_waits_while_the_panel_still_reads_the_buffer(m4emu):
     """A buffer shown last stays on the panel until its next frame: the restore waits for UPCURR to leave it, at most
-    25 sleeps of 1 ms, so the strip's rows never go back to the views' on screen (the flicker seen on the unit)."""
+    50 sleeps of 1 ms, so the strip's rows never go back to the views' on screen (the flicker seen on the unit)."""
     s = Strip(m4emu)
     s.on()
     s.frame([0.5] * 10)
@@ -294,8 +295,24 @@ def test_the_restore_waits_while_the_panel_still_reads_the_buffer(m4emu):
     s.scan_left = None
     s.m.log.clear()
     s.m.call(s.sym['mm_restore'] + MOD, 0x281f3230)
-    assert len(s.m.calls(SLEEP)) == 25, 'gave up after 25 ms'
+    assert len(s.m.calls(SLEEP)) == 50, 'gave up after 50 ms'
     s.m.u32(UPCURR, FB0 + 0x1000)                  # the panel on another buffer: no wait
     s.m.log.clear()
     s.m.call(s.sym['mm_restore'] + MOD, 0x281f3230)
     assert s.m.calls(SLEEP) == []
+
+
+def test_the_restore_waits_while_the_buffer_is_the_panels_next(m4emu):
+    """With paints faster than frames the driver keeps only the newest buffer shown, so the buffer about to be painted can be
+    the one the panel takes next (UPBASE): the restore waits for that too (seen on the unit, a knob turned on an edit view)."""
+    s = Strip(m4emu)
+    s.on()
+    s.frame([0.5] * 10)
+    s.paint(0)
+    s.m.u32(FB_INDEX, 1)
+    s.m.u32(UPBASE, FB0 + FB_SIZE)                 # buffer 1 next, the panel reading none now
+    s.scan_left = 3
+    s.m.log.clear()
+    s.m.call(s.sym['mm_restore'] + MOD, 0x281f3230)
+    assert s.m.stray is None
+    assert s.m.u32(UPBASE) == 0 and len(s.m.calls(SLEEP)) == 3

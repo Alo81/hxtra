@@ -12,6 +12,7 @@ Run them from the repo root. QA steps are in [QA.md](../../QA.md).
 | File | Does |
 | --- | --- |
 | `hx.sh` | `source tools/unit/hx.sh`, then `press`, `turn`, `hold`, `shot NAME`, `waitup` (after a RAM load), `openglobal` |
+| `models.py` | the unit's models as presets name them, read from the stock firmware: `find`, `show ID` (parameters, defaults, ranges, DSP cost), `block ID` (a default block for a preset) |
 | `preset.py` | `list`, `current`, `load N` (0-based; loading the current one reloads it) |
 | `stripread.py` | `bench` reads a test image's ten bench numbers off the meter strip; `bars` reads each meter's length. Needs scale-1 shots: `shot NAME 1` |
 | `idlerun.sh` | with an `idle_bench.asm` image: each preset's idle, block-graph and period figures ([ddr2-speed.md](../../docs/research/sharc/ddr2-speed.md)) |
@@ -32,6 +33,13 @@ openglobal; shot g                       # look before turning: Global Settings 
 press view 1.2; hold fs1                 # the meter strip at the top
 shot b 1 && python3 tools/unit/stripread.py bench --top shots/b.png
 ```
+
+## Test presets
+
+Tests load their presets into the edit buffer from files (`python3 tools/hx_ctl.py load-preset FILE`), so nothing on the unit is
+saved over. A test that needs a saved preset (preset-switch timing, persistence, a power-cycle) saves it from the last bank
+backwards: 42C (preset index 125), 42B, 42A, 41C... (the user, 2026-11-30). Blocks come from `models.py block`, or are copied
+from a real preset where models.py lists the layout as not modelled.
 
 ## Care
 

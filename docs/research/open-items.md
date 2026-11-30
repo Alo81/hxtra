@@ -89,6 +89,14 @@ to DDR2 for free; busy background code can't. Next:
 4. Deway's USB timeouts with 21% idle left: the scheduler's task priorities.
 5. Candidates in the note's list (NAM's cold code, our own once-a-block code, stock primitives with short loops).
 
+## Test presets (planned)
+
+A standard set for benches and QA, loaded into the edit buffer from files; any that must live on the unit go from the last bank
+backwards (42C, 42B, ...). Blocks from `tools/unit/models.py` (the firmware's own model table and parameter records; 112 of the
+142 models in the user's presets come out exactly as stored, the rest are listed there). Planned: thru, heaviest DSP, Poly, both
+loopers, long delays and a big reverb, the fork's features (FX Loop gate, Input Sidechain, Metronome, GR meter, NAM at most 2),
+routing (A/B split, mono/stereo, one or two inputs, Send/Return), snapshots and controllers.
+
 ## Upstream
 
 - #227: reproduced and fixed by PR #228 ([sharc/usb-routing.md](sharc/usb-routing.md)); no information needed from the

@@ -174,6 +174,43 @@ own start-up.
 - What is left of the safe-cold set: **6,651 words**, not yet counted. Next round: ten more entries from it, over every
   preset and the tuner, looper and snapshot paths.
 
+### Round 2: 24 entries, and where they run [verified on unit, 2026-11-30, `HXtra_cold_3` (md5 `7f16f65e…`)]
+
+Every safe-cold entry with a one-instruction prologue (22, covering 1,450 of the 6,651 words left), plus Poly's two and the
+background one. The stubs (in DDR2) set bits per entry: called at all, called 256 times or more, and called inside a block's
+graph, which is flagged from the input readers (`io_mix.asm` `xi_mix`) to `X_METER` at the phones' writer. They also count
+blocks and the calls inside and outside a graph.
+
+- **Blocks: about 3,000 a second** (48 kHz, 16 samples), which checks the counter.
+- **The graph runs outside any interrupt.** A first try (`HXtra_cold_2`) used IMASKP and LRPTL's mask pointers to tell
+  interrupt code apart. Both read 0 in the graph itself.
+- **Inside a block's graph:** only `0x17493e`, about 190 a second.
+- **Outside it: about 1,850 calls a second at idle.** `0x175961` makes 165 of them; the rest come from the other "busy"
+  entries below. The **Poly engine also runs outside the graph** (about 400 a second each for `0x1729d5` and `0x16e7b1`). This
+  fits the USB requests that time out while "Deway" is loaded: the background work that answers USB is starved.
+
+| Over boot, idle, knob turns and "Deway" | Entries | Code they reach (words) |
+| --- | --- | --- |
+| 256 calls or more | `0x175961 0x1741c7 0x1744db 0x17493e 0x174a41 0x174b2f 0x175bad 0x175cb3 0x175cfe 0x178ade 0x178b59` (+ Poly's two) | 1,209 (Poly's excluded) |
+| called, fewer than 256 | `0x17379f 0x173925 0x173a7f 0x174073 0x1740c9 0x174197 0x174c4d 0x175dcb 0x17615a` (`0x173925` only with Poly) | 824 not shared with the busy ones |
+| never | `0x178c43 0x178cde` | 48 |
+
+**What this means for #6**
+
+- The static "reset only" class is the DSP's background loop. That loop runs all the time, so it isn't cold. It is only
+  off the block deadline.
+- A truer split for DDR2 is **deadline code** (inside the graph, or the interrupts) versus **background code** (outside
+  them). Background code in DDR2 costs no audio headroom. Its cost is background time, which is what is left after the
+  blocks: preset loads, control and USB answers get slower. This is worst under a heavy preset, as "Deway" shows.
+- Truly cold code confirmed so far is small: **about 870 words** (rare plus never). 5,200 safe-cold words remain uncounted
+  (entries whose prologue isn't a single `MODIFY`, or reached only by calls inside the counted code).
+
+**Next.**
+
+1. Measure the background loop's spare time (idle and under "Deway"). That says how much background code DDR2 can take.
+2. Count the remaining 5,200 words. That needs a hook for other prologues, or one at each run's first instruction.
+3. Trial-move the ~870 confirmed-cold words and check boot, preset loads and the control paths.
+
 ## Candidates, by words freed for the cost
 
 1. **NAM's cold code to DDR2** [hypothesis: not built; its loops are small, so they run from the cache]: 309 instructions (about 464 words) at the top of Block 3

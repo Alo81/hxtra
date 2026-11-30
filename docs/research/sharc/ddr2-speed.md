@@ -151,6 +151,29 @@ code loads as a constant (a function pointer) followed to a fixpoint:
 2. **Move one**: copy the biggest confirmed-cold run to DDR2 (tag 10 space past `0x30d06f`), rewrite its absolute CJUMP callers
    and its absolute references, and fill the old range with the patch's own code. Check preset-load time and the bench cycles.
 
+### Counted on the unit: the safe-cold set is not all cold [verified on unit, 2026-11-30, `HXtra_cold_1` (md5 `7a445242…`)]
+
+`tools/sharc/cold_count.py` puts a counter at ten stock entries the static split calls safe-cold (each one's prologue, a
+3-parcel `MODIFY(I7,-n)`, moved into a stub in Block 3 that counts and jumps back; checked against the built image: only those
+30 parcels differ from the normal image). The strip's bench numbers show the counts. The counters run from before the DSP's
+own start-up.
+
+| Entry | Static reach (words) | Idle, knob turns, a reload of "Mix" | Over the user's 72 presets |
+| --- | --- | --- | --- |
+| `0x1729d5`, `0x16f9c2`, `0x16e912`, `0x16eafa`, `0x16f820`, `0x17355a` | 4,252 (the first) | 0 | about 400 a second while preset 66 "Deway" or 69 "Dooku" is loaded, 0 otherwise |
+| `0x16e7b1`, `0x16e509` (call the ISA FFT kernels) | 734, 1,368 | 0 | the same, in some of those presets |
+| `0x173a7f` | 199 | 1 (start-up) | 1 |
+| `0x175961` | 168 | about 160 a second | the same: background (`0x1766f7`, reached from reset) |
+
+- Preset 66's first block is preset ID 575, **Poly Wham** (`L6SPB_PolyWham`, DSP cost 4000): the **polyphonic pitch
+  engine**, frame-based (about every 8th block), reached from its process code only through function pointers, so the
+  static walk called it cold. Its code: **5,553 words** of internal code (1,266 ISA instructions with the FFT kernels, 7,308
+  VISA parcels), 4,816 of them in the safe-cold set.
+- So "safe cold" holds model-specific hot code. Moving the Poly engine to DDR2 would slow the Poly models (already the
+  costliest, 4000) by up to 3.5x in that code; dropping the Poly models from an image would free the 5,553 words outright.
+- What is left of the safe-cold set: **6,651 words**, not yet counted. Next round: ten more entries from it, over every
+  preset and the tuner, looper and snapshot paths.
+
 ## Candidates, by words freed for the cost
 
 1. **NAM's cold code to DDR2** [hypothesis: not built; its loops are small, so they run from the cache]: 309 instructions (about 464 words) at the top of Block 3
@@ -189,7 +212,7 @@ code loads as a constant (a function pointer) followed to a fixpoint:
 
 - Build candidate 1 behind its own flag, check a model load's worst block with the DSP meter, and listen for a glitch at load.
 - Candidate 2 when the GR meter is next touched.
-- Candidate 6: hit counters on the safe-cold runs (above), then move one run as a trial.
+- Candidate 6: hit counters on the rest of the safe-cold set (6,651 words), then move one confirmed-cold run as a trial.
 - Candidate 5's survey: the process code of the primitives the most-used models call, their sizes and loop shapes, ranked by
   internal words freed for DSP cost added.
 - If a stock model's code is ever moved, raise its Table 1 cost by its factor (1.2 for a short loop's code, up to 3.5..5.5 for

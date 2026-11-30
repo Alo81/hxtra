@@ -331,8 +331,11 @@ passing another entry.
 - **The busy set was the same in every preset.** `0x178459` was the only one to drop out (presets 1, 7, 12, 67, 68).
 - **The never-called ISA routines** look like run-time library code (exponent and mantissa work: `FEXT … BY 20:11`,
   `MR2F`). Some model outside the user's presets may still use them.
-- **Not tested:** the tuner, snapshots, the looper, knob turns on a block, MIDI. A first try (holding FS3, knobs in the home
-  view) reached none of them.
+- **The tuner and snapshots wake nothing new.** The tuner was opened both ways the user does (Action + Page Right, and MIDI
+  CC 68), with no input signal; snapshots were switched 1 > 2 > 3 > 1 by CC 69. The masks stayed as they were: no new
+  entry called, the same busy set.
+- **Not tested:** the looper (no preset of the user's has one, and the block's kind and parameters aren't known here to
+  add one through `hx_ctl.py set-model`), the tuner with a signal, knob turns on a block, MIDI beyond CCs 68 and 69.
 
 **What it means for #6.** Code that never runs after boot, as far as tested:
 - 856 words never called;

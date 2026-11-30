@@ -348,6 +348,38 @@ passing another entry.
 Another **2,439 words run only at boot or on a preset load.** In DDR2 those would cost boot and load time (up to 3.5..4x in
 that code), never audio time. Together that is several times Block 3's ~500 free words, enough for a trial move.
 
+### Round 5: a trial move [built and checked offline, 2026-11-30, `HXtra_move_1` (md5 `72ac76d5…`); not yet run on the unit]
+
+**What moves.** Of round 4's never-called code, one contiguous run, `0x8c462..0x8c5b1`: 336 48-bit instructions (504 words),
+double-precision run-time routines (exponent and mantissa work). It starts after a delayed jump's two slots and ends on an
+`RTS (DB)` and its slots, so nothing falls into or out of it. The other three never-called routines (`0x8dddf`, `0x8e29f`,
+`0x8e3c7`) are float loops reached through pointers that some model may run in audio time; they stay.
+
+**Every reference.** A sweep of all of Entry 2, reachable or not (every ISA word, every VISA instruction, every data word), finds
+245 references, all 48-bit `CALL (PC, …) (DB)` or `CJUMP … (DB)` in the stock DDR2 control code (0x600021..0x611c5a), to five
+entries: `0x8c46b` 4, `0x8c46c` 100, `0x8c4d1` 132, `0x8c51b` 3, `0x8c59e` 6. Nothing in internal code or data names the run.
+Statically only one primitive reaches a call site: 0x836's control function, which only the **Grammatico GSG** (amp 778, preamp
+779) uses. That matches round 4: none of the user's presets has it. (An earlier reverse walk said nearly everything could
+reach the run; it had followed a type-ID range check, `R2 = 0x600000`, as a code pointer, and run on past an unconditional
+delayed jump's slots.)
+
+**The image** (`tools/sharc/move_cold.py`, a test image only; `//@@MOVE` in the bench file):
+- **The copy:** the run's words, copied as they are to DDR2 (here 0x218a23, behind a NOP that keeps the LDR block even).
+  PC-relative branches, `DO` loops and `RTS` move unchanged; the two absolute `JUMP`s inside it get the new address. Each
+  copied instruction is checked to disassemble as the old text with addresses inside the run moved.
+- **The sites:** all 245 re-aimed (24-bit field only) at a counting stub per entry in DDR2 (`CALL ms_cnt`, `JUMP` to the copy).
+- **The old run:** every address holds `CALL ms_trap`. A stray entry is counted, its address kept (first and last), and it goes
+  on at the same instruction of the copy (`PCSTK` set, then `RTS`). A reference the sweep missed shows up instead of crashing.
+- **Readout:** frame words 230..239, `stripread.py bench | move_cold.py --read`: windows, strays, first and last stray
+  address, calls through each stub, and the copy's address.
+- **Checked against the built image:** the old run is all `CALL ms_trap`; the copy matches word for word; every site decodes
+  to its old text aimed at its stub; the stubs jump to the right copy addresses; no other internal ISA word differs from stock.
+- **Size:** Entry 2 was 8 KB over its 512 KiB with NAM's two slots, so this image has `HX_NAM_SLOTS=0`.
+
+**To run on the unit:** boot; the test presets (`tools/unit/testpresets.py`, with `gsg`); the user's 72 presets; GSG knob
+turns; tuner, snapshots, looper. Pass: no strays anywhere, GSG's loads and knob turns counted through the stubs with the amp
+still sounding right, and nothing else behaving differently.
+
 ## Candidates, by words freed for the cost
 
 1. **NAM's cold code to DDR2** [hypothesis: not built; its loops are small, so they run from the cache]: 309 instructions (about 464 words) at the top of Block 3

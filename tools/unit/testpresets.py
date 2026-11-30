@@ -40,6 +40,8 @@ PRESETS = {
     'loop_gate_comp': ('the fork: FX Loop (its gate), Noise Gate (Input Sidechain), a compressor (the GR meter)',
                        ['FXLOOP', 'GATE', 'COMP'], []),
     'split_ab': ('both paths: a block on each, A and B', [297], [287]),
+    'gsg': ('Grammatico GSG amp and preamp (778, 779): the one static path into the run DDR2 round 5 moves (primitive 0x836)',
+            [778, 779], []),
 }
 
 

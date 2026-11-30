@@ -249,5 +249,20 @@ def move_blocks(asm_text, syms):
     return out
 
 
+def read(numbers, ents=(0x8c46b, 0x8c46c, 0x8c4d1, 0x8c51b, 0x8c59e)):
+    """The ten bench numbers -> a dict: windows, stray entries (first and last old address), calls per entry, MS_NEW."""
+    n = [x or 0 for x in numbers]
+    return dict(windows=n[0], stray=n[1], first=n[2] - 1 if n[2] else None, last=n[3] - 1 if n[3] else None,
+                calls={f'{e:#x}': n[4 + k] for k, e in enumerate(ents)}, new=n[9])
+
+
 if __name__ == '__main__':
-    sys.stdout.write(asm(vd.load()))
+    if sys.argv[1:2] == ['--read']:                     # stripread.py bench's output: five (a, b) pairs
+        import ast
+        txt = sys.stdin.read()
+        pairs = ast.literal_eval(txt[txt.index('['):].strip())
+        r = read([x for p in pairs for x in p])
+        stray = f"STRAY {r['stray']} (first {r['first']:#x}, last {r['last']:#x})" if r['stray'] else 'stray 0'
+        print(f"windows {r['windows']}  {stray}  calls {r['calls']}  MS_NEW {r['new']:#x}")
+    else:
+        sys.stdout.write(asm(vd.load()))

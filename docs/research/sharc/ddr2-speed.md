@@ -264,13 +264,84 @@ figures held steady within a preset: idle's least and latest differ by less than
 - **The idle figure is a ready gauge for any DSP change.** Read it before and after with `idle_bench.asm`, or from DM
   `0xc2fd5` directly, over the same presets.
 
-**Next.**
+**Next.** (item 1 was round 4, below)
 
-1. Count the remaining 5,200 safe-cold words. That needs a hook for other prologues, or one at each run's first instruction.
+1. ~~Count the remaining 5,200 safe-cold words.~~ Round 4.
 2. Trial-move the ~870 confirmed-cold words; check boot, preset loads and the control paths, and that idle doesn't move.
 3. Find the background task in the six non-Poly heavy presets (counters on the background's busy entries, preset by
    preset).
 4. Deway's USB timeouts: the scheduler's task priorities (the dispatcher at `0x8ea53` and its handlers).
+
+### Round 4: the rest of the safe-cold set, counted [verified on unit, 2026-11-30, `HXtra_entry_1` (md5 `afdd03be…`)]
+
+**A stricter static set first.** `hotcold.py` follows every loaded constant that falls in code as a function pointer. In VISA
+code most of them aren't: a number that lands mid-instruction or in data decodes as junk, such as runs of
+`F0 = F0 * F7, F14 = F11 + F15, …` or `LEFTZ`, and its "reach" overlaps real code. Round 4 follows a constant only when it is
+ISA (one address per instruction), an instruction start reached some other way, or the compiled C's prologue
+(`MODIFY(I7, -n)`), and its walk decodes cleanly. That rejects 689 of 946 constants:
+
+| Reached from (strict) | Words |
+| --- | --- |
+| process code or an interrupt handler: hot | 25,232 |
+| reset, not hot | 5,693 |
+| control and set-up only | 3,398 |
+| data-table pointers only | 1,402 |
+| safe cold | 7,217 |
+| ... less Poly's reach (120) and rounds 1-2's 24 entries (1,260): **uncounted** | **5,835** (1,107 ISA instructions, 8,351 VISA parcels) |
+
+(The earlier 5,200 was the loose set's remainder. The strict rule removes junk, and also moves code whose only "table" reach
+was a junk pointer into the safe set.)
+
+**What could be hooked.** 106 entries cover the 5,835 words, each counted for its own body: the code it reaches without
+passing another entry.
+- **Start-up, 532 words:** everything reset's `CALL 0x8c181` reaches. It runs once, before `main`. Cold by structure, and
+  not hooked: it may run before DDR2 code can.
+- **Not movable, 87 words:** 13 entries whose first instruction is a delayed branch (`CJUMP … (DB)`, an epilogue's
+  `JUMP (M14,I12) (DB)`) or `RFRAME`.
+- **Left out:** `0x8c139` (33 words), which writes SYSCTL.
+- **Hooked:** 73 entries, 5,072 words. About 200 words sit under none of them.
+
+**The counters.** `tools/sharc/entry_count.py` generalises `cold_count.py`:
+- **Any movable first instruction:** each hook moves the entry's first instruction (or first two, until a 48-bit `JUMP`
+  fits) into a 4-instruction stub in DDR2: `CALL ec_hit`, the moved instruction(s) re-assembled as 48-bit and checked to
+  decode back to the same text, then a `JUMP` back. A plain `CALL` is made absolute.
+- **Nothing assumed free:** `ec_hit` finds the entry from its return address (`PCSTK`), pushes the status, masks interrupts
+  and SIMD, and saves what it uses in fixed words, so it works in hand-written assembly and the 48-bit library code too.
+- **Size:** 25-instruction stubs put Entry 2 over its 512 KiB partition, which `hxf_ram.py` refuses as well. With 4 per
+  stub it fits once the FX Loop gate is left out of this image.
+- **Display:** frame words 230..239 hold three 32-bit masks (called since boot, called inside a block's graph, and busy:
+  16 or more calls in the last 4,096-block window, about 12 a second) and the window count. `entry_count.py --read` decodes
+  `stripread.py bench`.
+- **Checked against the built image:** each hook is a `JUMP` to its stub, the stubs sit at a stride of 4, and no other stock
+  code changed.
+
+**Results** (boot, idle on "Mix", then each of the user's 72 presets with two readings each, 146 in all):
+
+| Class | Entries | Words |
+| --- | --- | --- |
+| never called | 9 | 856, all 48-bit ISA (571 instructions): `0x8c46b 0x8c46c 0x8c4d1 0x8c51b 0x8c586 0x8c59e 0x8dddf 0x8e29f 0x8e3c7` |
+| called (at boot, or a preset load), never busy | 46 | 2,439 (140 ISA instructions, 4,458 VISA parcels) |
+| busy, outside the graph | 14 | 1,063 |
+| busy, and called inside a block's graph | 4 | 714: `0x173d12` (the link's send callback), `0x173b1d`, `0x17537d`, `0x174112` |
+
+- **A third of the "safe cold" code checked runs all the time** (1,777 of 5,072 words). These are callbacks reached through
+  function pointers, which the static walk can't see. The static class is only a list of candidates.
+- **Preset loads woke only three entries** (`0x16ec5e`, `0x16ead6`, `0x178c7b`). Everything else that ran had already run
+  at boot.
+- **The busy set was the same in every preset.** `0x178459` was the only one to drop out (presets 1, 7, 12, 67, 68).
+- **The never-called ISA routines** look like run-time library code (exponent and mantissa work: `FEXT … BY 20:11`,
+  `MR2F`). Some model outside the user's presets may still use them.
+- **Not tested:** the tuner, snapshots, the looper, knob turns on a block, MIDI. A first try (holding FS3, knobs in the home
+  view) reached none of them.
+
+**What it means for #6.** Code that never runs after boot, as far as tested:
+- 856 words never called;
+- 532 words of start-up;
+- ~870 words from rounds 1-2;
+- **about 2,260 in all.**
+
+Another **2,439 words run only at boot or on a preset load.** In DDR2 those would cost boot and load time (up to 3.5..4x in
+that code), never audio time. Together that is several times Block 3's ~500 free words, enough for a trial move.
 
 ## Candidates, by words freed for the cost
 

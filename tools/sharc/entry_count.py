@@ -275,7 +275,8 @@ def read(numbers, entries=ENTRIES):
 if __name__ == '__main__':
     if sys.argv[1:2] == ['--read']:                     # stripread.py bench's output: five (a, b) pairs
         import ast
-        pairs = ast.literal_eval(sys.stdin.read().strip())
+        txt = sys.stdin.read()
+        pairs = ast.literal_eval(txt[txt.index("["):].strip())
         win, got = read([x for p in pairs for x in p])
         print('windows', win)
         for e, (c, g, b) in got.items():

@@ -13,18 +13,18 @@
 XB_MM:    .word 0x7FFFFFFF, 0, 0x7FFFFFFF, 0, 0x7FFFFFFF, 0, 0x7FFFFFFF, 0, 0x7FFFFFFF, 0   // this window's least and most, a test
 XB_OUT:   .space 10                     // the last window's
 XB_CNT:   .space 1
+XG_R1:    .space 1                      // X_GSTART's save of R1
 CC_FLAG:  .space 1                      // io_mix.asm's //BENCH line at xi_mix writes it (cold_count.asm reads it)
 //@@CODE
 X_GSTART:                               // at every input reader call: CC_FLAG = EMUCLK the first time in a block
     PUSH STS;
-    DM(I7, M7) = R1;
+    DM(XG_R1) = R1;                     // no stack: I7 is the dispatcher's in process code
     R1 = DM(CC_FLAG);
     R1 = PASS R1;
     IF NE JUMP xg_x;
     DM(CC_FLAG) = EMUCLK;
 xg_x:
-    R1 = DM(1, I7);
-    MODIFY(I7, 1);
+    R1 = DM(XG_R1);
     POP STS;
     RTS;
 .equ XB_N, 5

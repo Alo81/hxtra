@@ -20,17 +20,17 @@ IB_UPD:   .space 1                      // its changes this window
 IB_CNT:   .space 1                      // blocks in this window
 IB_WIN:   .space 1                      // windows
 IB_OUT:   .space 10                     // the last window's
+IB_R1:    .space 1                      // X_GSTART's save of R1
 //@@CODE
-X_GSTART:                               // at every input reader call: the block's start, the first time
-    PUSH STS;
-    DM(I7, M7) = R1;
+X_GSTART:                               // at every input reader call: the block's start, the first time. No stack: in a
+    PUSH STS;                           // primitive's process code I7 is the dispatcher's, not a C stack (an I7 push
+    DM(IB_R1) = R1;                     // here hung the unit at boot, HXtra_idle_1)
     R1 = DM(CC_FLAG);
     R1 = PASS R1;
     IF NE JUMP ib_g;
     DM(CC_FLAG) = EMUCLK;
 ib_g:
-    R1 = DM(1, I7);
-    MODIFY(I7, 1);
+    R1 = DM(IB_R1);
     POP STS;
     RTS;
 

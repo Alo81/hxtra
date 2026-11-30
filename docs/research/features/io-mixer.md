@@ -286,7 +286,14 @@ meters after the fader (outputs as they leave the jacks), inputs at the jack.
   strip was drawn again. The stock paints do the same (66 of 1,068 shows) but change only a few pixels between buffers, so
   nothing shows. **Fix** (30b7ad6, c0230c7): `scan_wait` makes the restore wait, in 1 ms sleeps up to 25, until `UPCURR` has
   left the buffer. `HXtra_meters_6` (md5 `7a26084e…`): mirror frames all whole, the mirror's rate the same with the strip on and
-  off (25..27 a second); the panel itself to be checked by eye.
+  off (25..27 a second).
+  - **A second case** (the user: IN and RTN still flickered while turning an amp's Gain on its edit view): with paints faster
+    than frames the display driver keeps only the newest buffer shown, so the buffer about to be painted was sometimes the one
+    `UPBASE` held for the next frame (23 restores in the user's session, `HXtra_flicker_diag3`). The flicker sat at the left
+    because the panel scans from there. **Fix** (45d98e5): `scan_wait` also waits while the buffer is `UPBASE`, up to 50 ms.
+    [verified on unit, `HXtra_flicker_diag4`, the same Gain turns]: no flicker seen; of 10,145 restores none went into `UPBASE`'s
+    buffer or one being read, none timed out; 5,832 waited, at most 15 ms. `HXtra_meters_7` (md5 `decab7e3…`) is the same fix
+    with the labels.
 - **Seen once**: one mirror frame on Global Settings had the Home screen's snapshot camera drawn over the strip's PHONES end;
   later frames were clean. [hypothesis] A paint outside the UI loop's paint, or the mirror catching a buffer mid-copy.
 

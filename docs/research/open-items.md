@@ -83,8 +83,7 @@ Everything measured so far is in [sharc/ddr2-speed.md](sharc/ddr2-speed.md). Rou
 is a steady ~7.7% of a block in most presets, and idle is under 10% in 12 of the user's 73. So only rarely-run code can move
 to DDR2 for free; busy background code can't. Next:
 1. Done (round 4): of 5,072 words counted, 856 never ran, 2,439 ran only at boot or a preset load, and 1,777 run all
-   the time. The tuner and snapshots woke nothing new. Still untested: the looper (needs a preset with a 1 Switch Looper),
-   knob turns on a block.
+   the time. The tuner, snapshots and the looper woke nothing new. Still untested: knob turns on a block.
 2. Trial-move confirmed-cold words (about 2,260 never run after boot; ddr2-speed.md round 4); check boot, preset loads and the control paths, and that idle doesn't move.
 3. Find the background task in the six non-Poly presets that carry 31..37% ("Thumpa", "Cyc", "B", "buke", "BASS").
 4. Deway's USB timeouts with 21% idle left: the scheduler's task priorities.

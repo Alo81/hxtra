@@ -334,8 +334,10 @@ passing another entry.
 - **The tuner and snapshots wake nothing new.** The tuner was opened both ways the user does (Action + Page Right, and MIDI
   CC 68), with no input signal; snapshots were switched 1 > 2 > 3 > 1 by CC 69. The masks stayed as they were: no new
   entry called, the same busy set.
-- **Not tested:** the looper (no preset of the user's has one, and the block's kind and parameters aren't known here to
-  add one through `hx_ctl.py set-model`), the tuner with a signal, knob turns on a block, MIDI beyond CCs 68 and 69.
+- **Nor does the looper.** A 1 Switch Looper added to "Mix" was driven by the stock CCs: on (67), record (60), play
+  (61), overdub (60), undo (63), stop (61), off (67). The masks stayed as they were. Its DSP work is a primitive's process
+  code, which the static split already counts as hot.
+- **Not tested:** the tuner with a signal, knob turns on a block, MIDI beyond CCs 60..68.
 
 **What it means for #6.** Code that never runs after boot, as far as tested:
 - 856 words never called;

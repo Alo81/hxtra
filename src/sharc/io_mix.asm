@@ -390,7 +390,7 @@ ENTRY_2A94:                             // its stock code sets every register it
 ENTRY_2A97:
     R0 = 1;
 xi_mix:                                 // R0 0 for a Main reader, 1 for a Return reader
-//BENCH    DM(CC_FLAG) = MODE1;             // cold_count.asm: the block's graph has started (MODE1 is never 0)
+//BENCH    CALL X_GSTART;                   // the bench file's: the block's graph has started (CC_FLAG not 0 until X_BENCH)
     DM(X_ISAVE + 0) = MODE1;
     DM(X_ISAVE + 1) = I0;
     DM(X_ISAVE + 2) = I2;

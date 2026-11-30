@@ -49,6 +49,18 @@ def asm(img, entries=ENTRIES):
            'CC_FLAG:  .space 1                      // not 0 from the input readers (xi_mix) to X_METER: in a block',
            'CC_OUT:   .space 10                   // all, in a block, 256+, blocks, calls in blocks, calls outside, counts 0..3',
            '//@@CODE',
+           'X_GSTART:                               // at every input reader call: CC_FLAG = EMUCLK the first time in a block',
+           '    PUSH STS;',
+           '    DM(I7, M7) = R1;',
+           '    R1 = DM(CC_FLAG);',
+           '    R1 = PASS R1;',
+           '    IF NE JUMP xg_x;',
+           '    DM(CC_FLAG) = EMUCLK;',
+           'xg_x:',
+           '    R1 = DM(1, I7);',
+           '    MODIFY(I7, 1);',
+           '    POP STS;',
+           '    RTS;',
            'X_BENCH:',
            '    R0 = 0;', '    DM(CC_FLAG) = R0;', '    R0 = DM(CC_OUT + 3);', '    R0 = R0 + 1;', '    DM(CC_OUT + 3) = R0;']
     for k in range(min(4, n)):

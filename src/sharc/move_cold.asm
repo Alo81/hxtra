@@ -107,6 +107,7 @@ MS_C3:                                 // entry 0x8c51b
 MS_C4:                                 // entry 0x8c59e
     CALL ms_cnt;
     JUMP MS_NEW + 0x13c;
-.section pm 0x21a95a
+MS_PAD:                                 // a NOP: the DDR2 block of the copy starts here when MS_NEW is odd
+    NOP;
 MS_NEW:                                 // the copy goes here (move_blocks), over these zeros
     .space 336

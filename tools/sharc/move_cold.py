@@ -171,8 +171,8 @@ def asm(img, span=SPAN):
     assert len(ents) <= 5, ents
     for k, e in enumerate(ents):
         out += [f'MS_C{k}:                                 // entry {e:#x}', '    CALL ms_cnt;', f'    JUMP MS_NEW + {e - span[0]:#x};']
-    import block3                                  # the copy at the top of the DDR2 code room (features pack up from its bottom)
-    out += [f'.section pm {block3.CTRL_PM_HI - n & ~1:#x}',
+    out += ['MS_PAD:                                 // a NOP: the DDR2 block of the copy starts here when MS_NEW is odd',
+            '    NOP;',
             'MS_NEW:                                 // the copy goes here (move_blocks), over these zeros', f'    .space {n}']
     return '\n'.join(out) + '\n'
 
@@ -211,7 +211,8 @@ def move_blocks(asm_text, syms):
     sm = {int(a, 0): int(t, 0) for a, t in (x.split('>') for x in lst.split(','))}
     ents = entries(sm)
     new = syms['MS_NEW']
-    out = block3.ddr2_ldr(new, copy_words(img, new, span))
+    words = copy_words(img, new, span)
+    out = block3.ddr2_ldr(new, words) if new % 2 == 0 else block3.ddr2_ldr(new - 1, [0] + words)   # 0: MS_PAD's NOP
     trap = _abs_word(f'CALL {syms["ms_trap"]:#x};')
     import patch_amp as pa
     out += pa.pack_init_l48(span[0], [trap] * (span[1] - span[0] + 1))

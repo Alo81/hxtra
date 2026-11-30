@@ -3,18 +3,21 @@
 // room (data after its own, code before its control function) and XB_EXT in DDR2 after X_CTRL; X_METER calls X_BENCH at the end of every block. Each test is
 // timed with EMUCLK (core cycles) and kept as the least and the most over a window of 256 blocks; at each window's end the ten go
 // into the frames' words 230..239 (src/m4/mixer_meter.s with MM_BENCH draws them in place of the strip's names and L bars):
-//   0 the timer alone, 1 64 adds in internal RAM, 2 the same 64 adds in DDR2 (a call and return each), 3 64 sequential DDR2 reads,
-//   4 64 DDR2 reads 129 words apart.
+//   0 a DO loop in DDR2, 64 passes of 4 adds; 1 64 adds in a row in internal RAM; 2 the same 64 adds in DDR2; 3 a DO loop in
+//   DDR2 whose 40-add body is more than the 32-entry instruction cache holds, 8 passes; 4 the 64 x 4 loop in internal RAM, its
+//   most replaced by MODE2 (bit 4 CADIS, bit 6 EXTCADIS: the cache off, the external cache off). Each test a call and return.
+//   (The first bench, 2026-11-30, timed the EMUCLK pair and 64 sequential and scattered DDR2 reads in tests 0, 3 and 4:
+//   docs/research/sharc/ddr2-speed.md.)
 // Registers: as X_METER's (R0..R9, I1, I4, I5, M4, M5 free; L1, L4, L5 0).
 //@@DATA
 XB_MM:    .word 0x7FFFFFFF, 0, 0x7FFFFFFF, 0, 0x7FFFFFFF, 0, 0x7FFFFFFF, 0, 0x7FFFFFFF, 0   // this window's least and most, a test
 XB_OUT:   .space 10                     // the last window's
 XB_CNT:   .space 1
 //@@CODE
-.equ XB_DDR, 0x328000                   // Heap 4's start: read only
 .equ XB_N, 5
 X_BENCH:
     R2 = EMUCLK;
+    CALL XB_EXTLOOP;
     R3 = EMUCLK;
     R0 = R3 - R2;
     I4 = XB_MM;
@@ -31,20 +34,14 @@ X_BENCH:
     R0 = R3 - R2;
     I4 = XB_MM + 4;
     CALL xb_rec;
-    I1 = XB_DDR;
-    M4 = 1;
     R2 = EMUCLK;
-    LCNTR = 64, DO xb_l1 UNTIL LCE;
-xb_l1: R4 = DM(I1, M4);
+    CALL XB_EXTBIG;
     R3 = EMUCLK;
     R0 = R3 - R2;
     I4 = XB_MM + 6;
     CALL xb_rec;
-    I1 = XB_DDR;
-    M4 = 129;
     R2 = EMUCLK;
-    LCNTR = 64, DO xb_l2 UNTIL LCE;
-xb_l2: R4 = DM(I1, M4);
+    CALL XB_INTLOOP;
     R3 = EMUCLK;
     R0 = R3 - R2;
     I4 = XB_MM + 8;
@@ -68,6 +65,8 @@ xb_l2: R4 = DM(I1, M4);
       R0 = 0;
       DM(1, I4) = R0;
 xb_l3: MODIFY(I4, 2);
+    R0 = MODE2;
+    DM(XB_OUT + 9) = R0;
 xb_frames:
     R8 = DM(FRAME_PTR);
     I4 = R8;
@@ -105,6 +104,14 @@ xb_rec:                                 // R0 cycles, I4 a test's {least, most}
     RTS (DB);
     DM(1, I4) = R1;
     NOP;
+
+XB_INTLOOP:                             // 64 passes of 4 adds, internal
+    LCNTR = 64, DO xil UNTIL LCE;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+xil:  R4 = R4 + R5;
+    RTS;
 
 XB_INT:                                 // 64 adds, internal
     R4 = R4 + R5;
@@ -173,6 +180,56 @@ XB_INT:                                 // 64 adds, internal
     R4 = R4 + R5;
     RTS;
 //@@DDR2
+XB_EXTLOOP:                             // 64 passes of 4 adds, in DDR2
+    LCNTR = 64, DO xel UNTIL LCE;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+xel:  R4 = R4 + R5;
+    RTS;
+XB_EXTBIG:                              // 8 passes of 40 adds, in DDR2: more than the cache's 32 entries
+    LCNTR = 8, DO xeb UNTIL LCE;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+      R4 = R4 + R5;
+xeb:  R4 = R4 + R5;
+    RTS;
 XB_EXT:                                 // the same 64 adds, in DDR2
     R4 = R4 + R5;
     R4 = R4 + R5;

@@ -29,7 +29,9 @@ STALE = 0xa01010                    # the line under the strip while nothing com
 
 
 def rgb565(c):
-    return ((c >> 8) & 0xf800) | ((c >> 5) & 0x07e0) | ((c >> 3) & 0x1f)
+    """0xRRGGBB as the LCD's 16-bit pixel: blue in bits 11..15, red in bits 0..4 (image_store.pixel_rgb; on the unit the
+    RGB order's red showed blue)."""
+    return ((c << 8) & 0xf800) | ((c >> 5) & 0x07e0) | ((c >> 19) & 0x1f)
 
 
 def label_columns(name):

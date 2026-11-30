@@ -244,6 +244,17 @@ meters after the fader (outputs as they leave the jacks), inputs at the jack.
   change, then falling to nothing at the meter's release while the tone went on): what feeds the Send in that preset (path B)
   gates or ducks a steady tone [hypothesis; the user's preset, not looked into]. Not yet seen: an input meter (nothing plugged
   in), a clip, and the Edit view.
+- **On the unit, day 2** (2026-11-30, `HXtra_meters_3`; tones from `sounddevice` in WASAPI exclusive mode, levels by MIDI CC):
+  - Bus A already carries the Volume knob's cut, so every output's meter follows the knob; at a low knob, a -6 dBFS tone sat
+    under the floor, and an A row to the Send at -20 dB showed nothing.
+  - Main L / A Left at +12 dB (CC 82 = 127) drew MAIN L about 12 px longer than MAIN R at 0 dB: the bar's 1 dB a pixel holds.
+  - **Clip** [verified]: A Left and A Right both +12 dB into Main L with a 0 dBFS tone lit the MAIN name and the bar's end,
+    both cleared after the hold. **But the colours came out red and blue swapped**: the LCD's pixel keeps blue in bits
+    11..15 (`image_store.pixel_rgb`), so yellow showed cyan and red showed blue. `mixer_meter.rgb565` now packs that order
+    (`test_colours_are_the_lcd_pixel_order`); the fix is not yet seen on the unit.
+  - **Release** [verified, mirror frames at about 11 a second]: after the tone stopped, MAIN fell from 49 px to 1 px in 3.6 s,
+    13 dB a second as `DECAY` intends.
+  - Still not seen: an input meter (IN, RTN: needs a source in the jacks) and the Edit view.
 - **Seen once**: one mirror frame on Global Settings had the Home screen's snapshot camera drawn over the strip's PHONES end;
   later frames were clean. [hypothesis] A paint outside the UI loop's paint, or the mirror catching a buffer mid-copy.
 

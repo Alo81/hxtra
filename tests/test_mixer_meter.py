@@ -255,3 +255,11 @@ def test_drawn_on_the_mixer_page_it_asks_for_paints(m4emu):
     for _ in range(64):
         s.frame([0.0] * 10)
     assert len(s.m.calls(REDRAW)) == 2
+
+
+def test_colours_are_the_lcd_pixel_order():
+    """Red comes out red on the unit: the packing is image_store.pixel_rgb's inverse."""
+    import image_store
+    for c in (mm.RED, mm.GREEN, mm.YELLOW, mm.STALE):
+        r, g, b = image_store.pixel_rgb(mm.rgb565(c))
+        assert abs(r - (c >> 16)) < 9 and abs(g - (c >> 8 & 255)) < 5 and abs(b - (c & 255)) < 9, hex(c)

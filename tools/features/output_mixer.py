@@ -24,8 +24,8 @@ STOCK = {'main_l': 'a_l', 'main_r': 'a_r', 'send_l': 'b_l', 'send_r': 'b_r', 'ph
 
 # MIDI: Off, or the first of 24 consecutive CCs, one a level in SETTINGS order, its value 0..127 scaled to Off..+12 dB. MIDI receive
 # keeps 0..3, 32 and 49..81 for global functions, and long press drives 20..24 (FS6..FS10), so the 24-CC windows are 82.. and 104..
-N_CCS = 30                          # the 24 levels, then the 6 outputs' own levels
-CC_FIRST = (None, 82, 98)
+N_CCS = 38                          # the 24 levels, the 6 outputs' own levels, then the Input Mixer's 8
+CC_FIRST = (None, 82, 90)
 def level(key, label, default):
     """A level: a knob press resets it, and at its default toggles 0 dB <-> Off."""
     return Setting(key, label, VALUES, default=default, press=0 if default else STEP_0DB)

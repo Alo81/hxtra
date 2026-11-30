@@ -30,7 +30,9 @@
 .equ OUTL_FIRST, SETTING_OUTPUT_MIXER_MAIN_L_LEVEL     @ each output's own level, consecutive IDs, in MIX_DESTS order
 .equ N_OUTS, 6
 .equ OUT_XP, 34                      @ patch_usbmon.OUT_FIRST
-.equ N_CCS, 30                       @ output_mixer.N_CCS: the levels, then the outputs'
+.equ N_CCS, 38                       @ output_mixer.N_CCS: the levels, the outputs', then the Input Mixer's
+.equ UM_IS_CURRENT, 0x28d96135       @ (view) -> 1 when it is the current view
+.equ UM_REDRAW, 0x28db8509           @ (full, partial)
 .if SETTING_OUTPUT_MIXER_PHONES_R_LEVEL - OUTL_FIRST != N_OUTS - 1
 .error "the outputs' levels' IDs are not consecutive"
 .endif
@@ -332,11 +334,23 @@ um_midi:                            @ owns MIDI receive's call at 0x28d9b91a of 
     cmp r1, #LEVEL_MAX
     it hi
     movhi r1, #LEVEL_MAX
-    add.w r0, r6, #LEVEL_FIRST      @ a level; past them an output's own
+    add.w r0, r6, #LEVEL_FIRST      @ a level; past them an output's own, then an Input Mixer level
     cmp r6, #N_LEVELS
     it hs
     addhs.w r0, r6, #OUTL_FIRST - N_LEVELS
+    cmp r6, #N_LEVELS + N_OUTS
+    it hs
+    addhs.w r0, r6, #INPUT_FIRST + 1 - N_LEVELS - N_OUTS
     bl hxtra_setting_set
+    movs r0, #3                     @ Global Settings showing: repainted, so the Mixer page follows (src/m4/mixer_page.s)
+    ldr r3, =UM_IS_CURRENT
+    blx r3
+    cbz r0, 1f
+    movs r0, #0
+    movs r1, #1
+    ldr r3, =UM_REDRAW
+    blx r3
+1:
     adr r2, um_sent
     movs r3, #0xff
     strb r3, [r2, #1]
@@ -356,7 +370,7 @@ um_steps:
 um_half:
     .float 0.5
 um_cc_first:                        @ by the setting's value: the window's first CC (output_mixer.CC_FIRST)
-    .byte 0, 82, 98
+    .byte 0, 82, 90
 .p2align 2
 um_in:                              @ the Input Mixer's settings as um_levels sends them, the levels then On: {ID, max, default}
 .irp k, L_MAIN_L, L_MAIN_R, L_RETURN_L, L_RETURN_R, R_MAIN_L, R_MAIN_R, R_RETURN_L, R_RETURN_R, ON

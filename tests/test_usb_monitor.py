@@ -407,6 +407,7 @@ INPUT_DEFAULTS = [{s.key: s for s in im.SETTINGS}[k].default for k in INPUT_KEYS
 OUT_IDS = [IDS[f'output_mixer.{d}_level'] for d in usbmon.MIX_DESTS]     # each output's own level, sent last
 N_CODES = 24 + 9 + 6
 VSET, CONTROLLERS_CC = 0x28e90000, 0x28dde408
+IS_CURRENT, REDRAW = 0x28d96134, 0x28db8508
 
 
 class MixMonitor(Monitor):
@@ -427,6 +428,13 @@ class MixMonitor(Monitor):
         self.stored, self.cc = [], None
         self.m.stub(VSET, self.vset)
         self.m.stub(CONTROLLERS_CC)
+        self.showing, self.redraws = 0, 0
+        self.m.stub(IS_CURRENT, lambda m: m.reg('r0', self.showing if m.reg('r0') == 3 else 0))
+        self.m.stub(REDRAW, self.redraw)
+
+    def redraw(self, m):
+        assert (m.reg('r0'), m.reg('r1')) == (0, 1)
+        self.redraws += 1
 
     def vset(self, m):
         pid, value = m.reg('r0'), m.reg('r1')
@@ -604,7 +612,7 @@ def test_midi_ccs_are_off_by_default_and_go_on_to_the_controllers(mix):
     assert mix.stored == []
 
 
-@pytest.mark.parametrize('setting, first', [(1, 82), (2, 98)])
+@pytest.mark.parametrize('setting, first', [(1, 82), (2, 90)])
 def test_a_cc_in_the_mixers_window_sets_its_level_and_sends_path_a_again(mix, setting, first):
     assert om.CC_FIRST[setting] == first
     mix.mix, mix.cc = 1, setting
@@ -616,7 +624,7 @@ def test_a_cc_in_the_mixers_window_sets_its_level_and_sends_path_a_again(mix, se
         mix.send(CTX, APP, 0, MAIN)
         assert mix.sent[-N_CODES + xp] == (3, xp, step)
     assert len(mix.m.calls(CONTROLLERS_CC)) == stock, "a level CC is the mixer's alone"
-    for cc in (first - 1, first + 30):
+    for cc in (first - 1, first + om.N_CCS):
         assert mix.midi(cc, 127) == [] and tuple(mix.m.calls(CONTROLLERS_CC)[-1])[2] == cc
 
 
@@ -695,3 +703,16 @@ def test_each_outputs_own_level_goes_down_last_and_by_midi_after_the_levels(mix)
         assert mix.midi(82 + 24 + r, 127) == [(0x2844adcc, 9, MAIN)]
         assert mix.stored[-1] == (pid, 73)
         mix.send(CTX, APP, 0, MAIN)
+
+
+def test_the_input_mixers_levels_come_after_on_midi_and_a_cc_repaints_global_settings(mix):
+    mix.mix, mix.cc = 1, 2
+    mix.send(CTX, APP, 0, MAIN)
+    for i, key in enumerate(INPUT_KEYS[:8]):
+        assert mix.midi(90 + 30 + i, 127) == [(0x2844adcc, 9, MAIN)], key
+        assert mix.stored[-1] == (IDS[f'input_mixer.{key}'], 73)
+        mix.send(CTX, APP, 0, MAIN)
+    assert mix.redraws == 0, 'Global Settings not showing'
+    mix.showing = 1
+    mix.midi(90, 64)
+    assert mix.redraws == 1

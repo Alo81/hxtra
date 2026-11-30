@@ -1,6 +1,7 @@
 """tools/features/mixer_page.py and src/m4/mixer_page.s: the Mixer section's drawn pages in unicorn (a turn or press on one is the
-mixer's, stored and told to the view, and taken from the stock handler; anything else is left to it; the paint draws the page over
-the screen while Global Settings shows it; leaving a drawn page brings the stock screen back), and the firmware it builds."""
+mixer's, stepped as the stock step steps, stored and told to the view, and taken from the stock handler; anything else is left to
+it; PAGE> and PAGE< go round at the section's ends; Global Settings left in the Mixer opens at Ins/Outs; the paint draws the page
+over the screen while Global Settings shows it; leaving a drawn page brings the stock screen back), and the firmware it builds."""
 import struct
 
 import pytest
@@ -18,8 +19,11 @@ MOD = 0x28e60000
 VSET = 0x28e90000
 GET_VALUE = 0x28e1f844
 CAT = 9                                     # any category number: the test's view says it
+LAST = mp.FIRST + 8 - 1
 CHANGED, REDRAW, CLEAR, IS_CURRENT = 0x28dceb30, 0x28db8508, 0x28db8554, 0x28d96134
 TEXT_INVAL, IMAGE_INVAL, FILL, TEXT = 0x28e24be0, 0x28e24c80, 0x100017e8, 0x28db7aa4
+SETTINGS_CTX, STEP_MATH = 0x28e007ec, 0x28dfe6a8
+PAGE_PAINT, TOP_UPDATE, SECTION_SET, LOCK, UNLOCK = 0x28dce854, 0x28dcf4d8, 0x28dcf53c, 0x28e24970, 0x28e24ae8
 VIEW, TOP, EVENT = 0x28a00000, 0x28a01000, 0x28a02000
 FB = 0x28d1ce98
 SETTINGS = {f'{features.name(m)}.{s.key}': s for m in (om, im) for s in m.SETTINGS}
@@ -28,7 +32,8 @@ _code = {}
 
 
 class Page:
-    """mixer_page.s with GET_VALUE answering self.values (by ID; absent: unset), the engine's store into it, and the UI logged."""
+    """mixer_page.s with GET_VALUE answering self.values (by ID; absent: unset), the engine's store into it, the stock step as
+    4 counts a step with the counts shared, and the UI logged."""
 
     def __init__(self, m4emu):
         if 'mp' not in _code:
@@ -37,15 +42,17 @@ class Page:
         code, self.sym = _code['mp']
         self.m = m4emu.M4(code, MOD)
         self.values, self.stored, self.texts, self.fills = {}, [], [], []
-        self.current = 1
+        self.current, self.counts = 1, 0
         self.m.stub(GET_VALUE, self.get_value)
         self.m.stub(VSET, self.vset)
         self.m.stub(IS_CURRENT, lambda m: m.reg('r0', self.current if m.reg('r0') == 3 else 0))
         self.m.stub(TEXT, self.text)
         self.m.stub(FILL, self.fill)
-        for fn in (CHANGED, REDRAW, CLEAR, TEXT_INVAL, IMAGE_INVAL):
+        self.m.stub(STEP_MATH, self.step)
+        for fn in (CHANGED, REDRAW, CLEAR, TEXT_INVAL, IMAGE_INVAL, SETTINGS_CTX, PAGE_PAINT, TOP_UPDATE, SECTION_SET, LOCK, UNLOCK):
             self.m.stub(fn)
         self.m.write(VIEW, bytes(0x50))
+        self.m.u32(VIEW, TOP)
         self.show(CAT, 1)
 
     def show(self, section, page, mode=0):
@@ -63,6 +70,19 @@ class Page:
     def vset(self, m):
         self.stored.append((m.reg('r0'), m.reg('r1')))
         self.values[m.reg('r0')] = m.reg('r1')
+        m.reg('r0', 0)
+
+    def step(self, m):
+        limits, cur, delta = m.reg('r1'), m.reg('r2'), m.reg('r3')
+        delta -= (delta & 0x80000000) << 1
+        out, cls, how = m.stack_args(3)
+        kind, value = struct.unpack('<BxxxI', m.read(cur, 8))
+        top = struct.unpack('<I', m.read(limits + 28, 4))[0]
+        assert kind == 2 and (cls, how) == (0, 1) and m.read(limits + 24, 1)[0] == 2
+        self.counts += delta
+        steps = int(self.counts / 4)
+        self.counts -= 4 * steps
+        m.write(out, struct.pack('<BxxxI', 2, max(0, min(top, value + steps))))
         m.reg('r0', 0)
 
     def text(self, m):
@@ -97,6 +117,9 @@ class Page:
     def told(self):
         return [tuple(c[:2]) for c in self.m.calls(CHANGED)]
 
+    def page(self):
+        return tuple(self.m.read(VIEW + 0xa, 2))
+
 
 @pytest.fixture
 def page(m4emu):
@@ -110,8 +133,8 @@ def ident(page_no, col):
 KNOB_COLUMN = {0: 0, 1: 1, 2: 2, 4: 3, 3: 4}    # Knobs 1..3, the Lower Knob (code 4) the fourth source, the Upper (3) the level
 
 
-@pytest.mark.parametrize('knob', sorted(KNOB_COLUMN))
-def test_a_turn_on_a_drawn_page_steps_its_level_four_counts_a_step(page, knob):
+@pytest.mark.parametrize('knob', [0, 1, 2])
+def test_knobs_1_to_3_step_as_a_stock_setting(page, knob):
     pid = ident(0, KNOB_COLUMN[knob])
     page.values[pid] = 30
     assert page.turn(knob, 3) == 9 and page.stored == [], 'taken from the stock handler; under a step'
@@ -119,6 +142,16 @@ def test_a_turn_on_a_drawn_page_steps_its_level_four_counts_a_step(page, knob):
     assert page.told() == [(VIEW, pid)] and tuple(page.m.calls(REDRAW)[-1][:2]) == (0, 1)
     page.turn(knob, -8)
     assert page.stored[-1] == (pid, 29)
+
+
+@pytest.mark.parametrize('knob', [3, 4])
+def test_the_upper_and_lower_knob_step_once_a_detent(page, knob):
+    pid = ident(0, KNOB_COLUMN[knob])
+    page.values[pid] = 30
+    page.turn(knob, 1)
+    assert page.stored == [(pid, 31)], 'one count is one detent on these'
+    page.turn(knob, -3)
+    assert page.stored[-1] == (pid, 28)
 
 
 def test_a_turn_clamps_and_stores_nothing_unchanged(page):
@@ -133,19 +166,6 @@ def test_a_turn_clamps_and_stores_nothing_unchanged(page):
     assert page.stored[-1] == (pid, 0)
 
 
-def test_each_column_keeps_its_own_counts_and_a_new_page_drops_them(page):
-    page.turn(0, 2)
-    page.turn(1, 2)
-    assert page.stored == []
-    page.m.call(MOD + page.sym['mp_section'], VIEW)
-    page.show(CAT, 2)
-    page.m.call(MOD + page.sym['mp_section'], VIEW)
-    page.turn(0, 2)
-    assert page.stored == [], 'the 2 counts on page 1 were dropped'
-    page.turn(0, 2)
-    assert page.stored == [(ident(1, 0), SETTINGS[PAGES[1][1][0][0]].default + 1)]
-
-
 @pytest.mark.parametrize('section, pg, mode', [(CAT, 0, 0), (CAT - 1, 1, 0), (CAT, 1, 1), (CAT, 1 + len(PAGES), 0)])
 def test_off_a_drawn_page_the_stock_handlers_have_it_all(page, section, pg, mode):
     page.show(section, pg, mode)
@@ -158,10 +178,10 @@ def test_off_a_drawn_page_the_stock_handlers_have_it_all(page, section, pg, mode
 def test_the_other_keys_and_the_releases_stay_stock(page):
     for code in (5, 6, 7, 8):
         assert page.press(code) == code
-    for code in range(5):
+    for code in range(7):
         assert page.press(code, kind=2) == code
     assert page.turn(5, 4) == 5
-    assert page.stored == []
+    assert page.stored == [] and page.m.calls(PAGE_PAINT) == []
 
 
 def test_a_press_sets_the_default_and_at_the_default_toggles(page):
@@ -175,11 +195,8 @@ def test_a_press_sets_the_default_and_at_the_default_toggles(page):
     assert page.stored[-1] == (a_left, om.STEP_0DB), 'elsewhere: the default'
     page.press(3)                           # the Upper Knob's press: the output's level
     assert page.stored[-1] == (level, 0) and page.told()[-1] == (VIEW, level)
-    a_right = ident(0, 1)
-    page.press(4)                           # the Lower Knob's: B Right; Main L's A Right is Off by default
+    page.press(4)                           # the Lower Knob's: B Right, Off by default
     assert page.stored[-1] == (ident(0, 3), om.STEP_0DB)
-    page.press(1)
-    assert page.stored[-1] == (a_right, om.STEP_0DB)
 
 
 def test_on_an_input_page_the_upper_knob_is_nobodys(page):
@@ -190,6 +207,39 @@ def test_on_an_input_page_the_upper_knob_is_nobodys(page):
     assert page.stored == [(IDS['input_mixer.l_main_l'], om.STEP_0DB + 1)]
 
 
+def release(page, code, held=1):
+    page.m.write(VIEW + 0x46, bytes([held if code == 7 else 0, held if code == 8 else 0]))
+    return page.press(code, kind=2)
+
+
+@pytest.mark.parametrize('code, at, to', [(8, LAST, 0), (7, 0, LAST)])
+def test_page_steps_go_round_at_the_sections_ends(page, code, at, to):
+    page.show(CAT, at)
+    release(page, code)
+    assert page.page() == (CAT, to)
+    assert page.m.read(VIEW + 0x46, 2) == bytes(2), 'the stock release finds nothing to step'
+    assert [c[0] for c in page.m.calls(PAGE_PAINT)] == [VIEW] and [c[0] for c in page.m.calls(TOP_UPDATE)] == [TOP]
+    assert len(page.m.calls(LOCK)) == len(page.m.calls(UNLOCK)) == 1
+
+
+@pytest.mark.parametrize('code, at, held, section', [(8, LAST - 1, 1, CAT), (7, 1, 1, CAT), (8, LAST, 0, CAT),
+                                                     (8, 3, 1, CAT - 1), (7, 0, 1, CAT - 1)])
+def test_elsewhere_the_page_steps_stay_stock(page, code, at, held, section):
+    page.show(section, at)
+    release(page, code, held)
+    assert page.page() == (section, at) and page.m.calls(PAGE_PAINT) == []
+    assert page.m.read(VIEW + 0x46 + (code == 8), 1)[0] == held
+
+
+def test_global_settings_left_in_the_mixer_opens_at_ins_outs(page):
+    page.show(CAT, 4)
+    page.m.call(MOD + page.sym['mp_enter'], 0, 1, VIEW)
+    assert page.page() == (0, 0) and [tuple(c[:2]) for c in page.m.calls(SECTION_SET)] == [(TOP, 0)]
+    page.show(CAT - 2, 1)
+    page.m.call(MOD + page.sym['mp_enter'], 0, 1, VIEW)
+    assert page.page() == (CAT - 2, 1) and len(page.m.calls(SECTION_SET)) == 1, 'another section: as it was'
+
+
 def paint(page, sym='mp_draw'):
     page.texts.clear()
     page.fills.clear()
@@ -197,18 +247,34 @@ def paint(page, sym='mp_draw'):
 
 
 def test_the_paint_draws_the_page_over_the_whole_screen(page):
-    page.values = {ident(0, 0): 73, ident(0, 1): 0, ident(0, 2): om.STEP_0DB, ident(0, 3): 1, ident(0, 4): 0}
+    page.values = {ident(0, 0): 73, ident(0, 1): 0, ident(0, 2): om.STEP_0DB, ident(0, 3): 1, ident(0, 4): om.STEP_0DB - 6}
     page.turn(0, 0)                         # the view, noted
     paint(page)
     assert page.fills[0] == (0, 0, 320, 240, 0), 'black first'
     words = [t[0] for t in page.texts]
-    assert words == ['Mixer: Main L', 'A Left', '+12dB', 'A Right', 'Off', 'B Left', '0dB', 'B Right', '-60dB', 'Level', 'Off']
-    title = page.texts[0]
-    assert title[1:] == (160, 238, 1, mp.WHITE, 7)
-    bars = page.fills[1:]
-    assert bars[0] == (8, 40, 64, 10, mp.DIM) and bars[1] == (8, 40, 64, 10, mp.BAR), 'A Left full'
-    assert (88, 40, 64, 10, mp.DIM) in bars and not any(b[0] == 88 and b[4] == mp.BAR for b in bars), 'Off: no lit part'
-    assert (168, 40, 64 * om.STEP_0DB // 73, 10, mp.BAR) in bars
+    assert words[:2] == ['Main L', 'Level -6dB']
+    assert page.texts[0][1:] == (6, 238, 1, mp.WHITE, 6) and page.texts[1][1:] == (314, 238, 1, mp.WHITE, 8)
+    assert words[-8:] == ['A Left', '+12dB', 'A Right', 'Off', 'B Left', '0dB', 'B Right', '-60dB']
+    bottom = [f for f in page.fills if f[1] == 40]
+    assert bottom[0] == (8, 40, 64, 10, mp.DIM) and bottom[1] == (8, 40, 64, 10, mp.BAR), 'A Left full'
+    assert (88, 40, 64, 10, mp.DIM) in bottom and not any(b[0] == 88 and b[4] == mp.BAR for b in bottom), 'Off: no lit part'
+
+
+def test_the_top_half_shows_every_output_the_shown_one_lit(page):
+    page.show(CAT, 1 + 3)                   # Send R
+    page.values = {ident(3, 0): 73, ident(0, 0): 73}
+    page.turn(0, 0)
+    paint(page)
+    faders = [f for f in page.fills if f[1] == 152]
+    assert len([f for f in faders if f[4] in (0x404040, 0x1c1c1c)]) == 6 * 5 + 2 * 4, 'a back for every level'
+    assert (3 * 40 + 4, 152, 5, 38, mp.BAR) in faders and (4, 152, 5, 38, 0x505050) in faders, 'Send R lit, Main L faint'
+    assert (3 * 40 + 4 + 4 * 7, 152, 5, 38 * om.STEP_0DB // 73, mp.WHITE) in faders, "Send R's own level"
+    sides = [t for t in page.texts if t[2] == 146]
+    assert [t[0] for t in sides] == ['L', 'R'] * 4 and [t[1] for t in sides] == [20 + 40 * g for g in range(8)]
+    assert [t[4] for t in sides].count(mp.WHITE) == 1 and sides[3][4] == mp.WHITE
+    pairs = [t for t in page.texts if t[2] == 214]
+    assert [(t[0], t[1], t[4]) for t in pairs] == [('Main', 40, mp.FAINT), ('Send', 120, mp.WHITE), ('Phones', 200, mp.FAINT),
+                                                   ('In Blk', 280, mp.FAINT)]
 
 
 def test_the_top_views_paint_draws_it_too_and_notes_the_view(page):
@@ -227,7 +293,15 @@ def test_a_values_text_is_its_db(page, db):
     page.values[ident(0, 0)] = om.STEP_0DB + db
     page.turn(0, 0)
     paint(page)
-    assert page.texts[2][0] == f'{db:+d}dB'
+    assert page.texts[-8][0] == 'A Left' and page.texts[-7][0] == f'{db:+d}dB'
+
+
+def test_an_input_page_has_no_level_in_its_title(page):
+    page.show(CAT, 1 + 7)
+    page.turn(0, 0)
+    paint(page)
+    assert page.texts[0][0] == 'In Block R' and not any(t[0].startswith('Level') for t in page.texts)
+    assert [t[0] for t in page.texts[-8::2]] == ['Input L', 'Input R', 'Rtn L', 'Rtn R']
 
 
 def test_nothing_is_drawn_off_a_drawn_page_or_outside_global_settings(page):
@@ -247,14 +321,15 @@ def test_the_pages_cover_every_level_once():
     names = [n for _, cols in PAGES for n, _ in cols if n]
     levels = [n for n, s in SETTINGS.items() if s.max == om.STEPS - 1]
     assert sorted(names) == sorted(levels) and len(names) == len(set(names)) == 38
-    assert [t for t, _ in PAGES] == [b'Mixer: ' + n for n in (b'Main L', b'Main R', b'Send L', b'Send R', b'Phones L',
-                                                             b'Phones R', b'In Block L', b'In Block R')]
+    assert [t for t, _ in PAGES] == [b'Main L', b'Main R', b'Send L', b'Send R', b'Phones L', b'Phones R', b'In Block L',
+                                     b'In Block R']
 
 
 def test_the_firmware_hosts_the_mixer_in_one_section(m4emu):
+    from features import io_mixer
     rd, on = built({'HX_USB_MONITOR': '1', 'HX_IO_MIX': '1'})
     assert 'mixer_page' in on
-    assert all(getattr(m, 'MENU', True) is False for m in (om, im))
+    assert all(getattr(m, 'MENU', True) is False for m in (om, im, io_mixer)), 'the mixer is in no other section'
     for fn, stock in ((mp.TURN, mp.TURN_STOCK), (mp.KEY, mp.KEY_STOCK), (mp.PAGE, mp.PAGE_STOCK), (mp.TOP, mp.TOP_STOCK),
                       (mp.LIST, mp.LIST_STOCK)):
         assert rd(fn, 4) != stock[:4], f'{fn:#x} hooked'

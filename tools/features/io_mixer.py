@@ -1,4 +1,4 @@
-"""Output Mixer: Global Settings > Ins/Outs > Output Mixer, Off or On. On, each output jack channel (Main L/R, Send L/R, the
+"""Output Mixer: Global Settings > Mixer > Output Mixer, Off or On. On, each output jack channel (Main L/R, Send L/R, the
 phones' L/R) plays its own mix of the two buses the paths end in, A (the Main bus) and B (the Send bus: path B's Output on Send),
 as the rows of HX_IO_MIX set it at build time (tools/patch_usbmon.py mix_rows: e.g. HX_IO_MIX='send_l=a_l,b_l;send_r=a_r,b_r').
 Off, every jack is stock. The first step of the I/O mixer (docs/research/features/io-mixer.md).
@@ -10,8 +10,8 @@ from features import Setting
 
 FLAG = 'HX_IO_MIX'
 WEB = False
-MENU = 'Ins/Outs'
-ORDER = 101                         # after usb_monitor (100): Path A Out keeps Ins/Outs' last stock slot
+MENU = False                        # on the Mixer page's first page (tools/features/mixer_page.py), not in Ins/Outs
+ORDER = 101
 SETTINGS = (
     Setting('on', b'Mixer\nOutput', (b'Off', b'On')),
 )

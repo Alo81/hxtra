@@ -33,12 +33,34 @@ over about 30 windows on preset 26C (two paths, a compressor), and on 26A (eight
   DDR2 figures past what the others showed.
 - Scattered reads match the earlier estimate from NAM's meter (20..25 cycles a word, [KIT_NAM_A2_FULL.md](../KIT_NAM_A2_FULL.md)).
 
+### Loops from DDR2: the instruction cache [verified on unit, 2026-11-30, `HXtra_ddr2_bench_2.hxf`, md5 `286c4be3…`]
+
+The ADSP-214xx's 32-entry, 2-way conflict cache works as an **instruction cache for code fetched from external memory**
+(ADSP-214xx HWR rev 1.1, 4-22..4-25; MODE2 bit 4 CADIS and bit 6 EXTCADIS turn it off). A loop's body is fetched from DDR2 on its
+first pass and comes from the cache after, at internal speed, as long as it fits. The second bench, ten windows on 26C:
+
+| Test (each a call and return) | Least | Most, typical | Per instruction |
+| --- | --- | --- | --- |
+| DO loop in DDR2, 64 passes of 4 adds (256 run) | 336 | 452..459 (925..2691 at times) | **1.3**: the body's 4 fetches once, then cached |
+| the same loop in internal RAM | 267 | | 1.0 (+11) |
+| 64 adds in a row in DDR2 | 228..229 | 339..355 | 3.4 |
+| DO loop in DDR2, 8 passes of 40 adds (320 run) | 1284 | 1536..2006 (3216 once) | **4.0**: the body is more than 32 entries, every pass misses |
+
+MODE2 read `0x42000020` in every window: CADIS and EXTCADIS clear (the cache on for external code), TIMEN set.
+
+So the cost of code in DDR2 is about **3.5 cycles for each instruction fetched once in a call** (straight code, and a loop
+body's first pass), and **1 cycle a pass after that for a loop body of at most 32 instructions** (fewer if two parts of the body
+fall in the same set: the sets are by address bits 3..0, two ways each). A loop body over 32 instructions gets nothing from the
+cache and costs about 4 a pass.
+
 ## What that means for moving things out of internal RAM
 
-- **Per-sample code: no.** From DDR2 it runs 3.5 to 5.5 times slower. A block that costs 5% would cost 17..28%, and the M4's
-  admission check (declared costs in Table 1) would not know. Moving a stock reverb's or delay's process code would need its
-  declared cost raised to match (possible: the costs are a table the build can patch), which means fewer such blocks per preset.
-  Not worth it for the common models; maybe for a rarely used heavy one, if its internal room is wanted for something better.
+- **Per-sample code: it depends on its shape.** Straight code, or loops with bodies over 32 instructions, runs 3.5 to 4 times
+  slower from DDR2 (5.5 in a busy window): a block that costs 5% would cost 17..28%, and the M4's admission check (declared costs
+  in Table 1) would not know. But a primitive that runs a loop of up to 32 instructions over its 16 samples pays only for fetching
+  its code once a call: a 30-instruction body over 16 samples is 480 cycles internal and about 480 + 30 x 2.5 + its straight code
+  x 2.5 from DDR2, around +20%. Which stock primitives have that shape needs their process code read (`visa_dis.py`); their
+  declared costs would still need raising by their own factor (the costs are a table the build can patch).
 - **Code that runs once a block or less: yes.** 30 instructions once a block cost about 75 more cycles from DDR2 (0.05%).
   Control functions already run from DDR2 for every HXtra DSP feature (426 words saved, [resource-limits.md](../../resource-limits.md)).
 - **Data read per sample: internal.** Sequential DDR2 reads (2.9 a word) are fine for once-a-block tables; scattered reads (27) are
@@ -46,7 +68,7 @@ over about 30 windows on preset 26C (two paths, a compressor), and on 26A (eight
 
 ## Candidates, by words freed for the cost
 
-1. **NAM's cold code to DDR2** [hypothesis: not built]: 309 instructions (about 464 words) at the top of Block 3
+1. **NAM's cold code to DDR2** [hypothesis: not built; its loops are small, so they run from the cache]: 309 instructions (about 464 words) at the top of Block 3
    (`tools/sharc/nam_multi_kernel.asm`, `.section pm COLD_PM`): a slot's first call (`m_init`), a model's load (`ld_model`,
    chunked over blocks), and the no-model paths (`n_none`, `n_zero`, `m_pass`). It never runs in a block that plays a model. From
    DDR2, a load's chunks would take about 3.5 times their instructions (the DDR2 reads they make are the same either way), so the
@@ -62,7 +84,12 @@ over about 30 windows on preset 26C (two paths, a compressor), and on 26A (eight
    ramps set-up, the GR window bookkeeping. Tens of words each, at about 75 cycles a block each.
 4. **Stock primitives no model uses** (`UNUSED_SHARC_PRIMS`, about 390 instructions in about 20 pieces, [resource-limits.md](../../resource-limits.md)):
    reclaim their internal code. Already listed; scattered pieces, so only useful for small features.
-5. **Per-preset overlays** (copy only the primitives a preset uses into internal RAM at its load) [hypothesis]: the largest gain in
+5. **Stock primitives with short inner loops to DDR2** [hypothesis]: from the loop result above, a primitive whose per-sample
+   work is one loop of up to 32 instructions costs only its code's one fetch a call more from DDR2. Find them by reading the
+   process code of the primitives the common models use, estimate each one's factor (straight instructions x 3.5 + loop bodies x
+   3.5 once + passes x 1, against all at 1), move the cheapest-to-move ones that take the most internal words, and raise their
+   models' Table 1 costs by that factor. This is where the big room is (stock code fills Blocks 0 and 1), at a known, small DSP cost.
+6. **Per-preset overlays** (copy only the primitives a preset uses into internal RAM at its load) [hypothesis]: the largest gain in
    principle, since stock code fills Blocks 0 and 1 for every model while a preset uses a handful. But stock code calls absolute
    addresses, so each primitive would need relocating, and the load path is not mapped. Not recommended now.
 
@@ -70,4 +97,7 @@ over about 30 windows on preset 26C (two paths, a compressor), and on 26A (eight
 
 - Build candidate 1 behind its own flag, check a model load's worst block with the DSP meter, and listen for a glitch at load.
 - Candidate 2 when the GR meter is next touched.
-- If a stock model's code is ever moved, raise its Table 1 cost by the measured factor (3.5..5.5).
+- Candidate 5's survey: the process code of the primitives the most-used models call, their sizes and loop shapes, ranked by
+  internal words freed for DSP cost added.
+- If a stock model's code is ever moved, raise its Table 1 cost by its factor (1.2 for a short loop's code, up to 3.5..5.5 for
+  straight code).

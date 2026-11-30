@@ -18,6 +18,7 @@ path A's destination: trim + 1000 * (mode + 1). The app's parameter map hands th
 """
 import argparse
 import os
+import re
 
 import block3
 import nam_multi
@@ -25,6 +26,7 @@ import patch_amp as pa
 
 SHARC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'sharc')
 ASM, MAIN_ASM, MIX_ASM = (os.path.join(SHARC, f) for f in ('usb_monitor.asm', 'main_send.asm', 'io_mix.asm'))
+BENCH_ASM, BENCH_FLAG = os.path.join(SHARC, 'ddr2_bench.asm'), 'HX_DDR2_BENCH'
 FLAG = 'HX_USB_MONITOR'
 MODE_MAX = 3                            # 0 Main L/R, 1 Send/USB, 2 USB Only, 3 Main+Snd (DECISIONS.md)
 SEND, SEND_PROC = 0x2aaa, 0x8ce36       # the Send jacks' writer and its stock process code
@@ -146,6 +148,12 @@ def _mix_text(rows, chain=(JACK_PROC, RETURN_PROC)):
         recs.append(f'    .word {buf}, {ch}, 1, {kind}, 0, 0\n'
                     f'    .float {", ".join(repr(float(x)) for x in rows.get(d, MIX_STOCK[d]))}, 1.0')     # output level 0 dB
     text = open(MIX_ASM).read().replace('XM_ROWS', '\n'.join(recs))
+    if os.environ.get(BENCH_FLAG):         # a test image: src/sharc/ddr2_bench.asm's timings, called at the end of X_METER
+        _, data, code, ddr2 = re.split(r'//@@(?:DATA|CODE|DDR2)\n', open(BENCH_ASM).read())
+        assert 'X_ROWS_END:\n' in text and '// the control function, at XM_CTRL_BASE' in text
+        text = text.replace('X_ROWS_END:\n', 'X_ROWS_END:\n' + data, 1)
+        text = text.replace('// the control function, at XM_CTRL_BASE', code + '// the control function, at XM_CTRL_BASE', 1)
+        text = text.replace('//BENCH', '') + '\n' + ddr2
     return text.replace('XI_CHAIN_2A94', f'{chain[0]:#x}').replace('XI_CHAIN_2A97', f'{chain[1]:#x}')
 
 

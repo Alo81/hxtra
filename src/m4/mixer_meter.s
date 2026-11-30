@@ -44,7 +44,9 @@
 .equ D_N, 64                        @ each meter's lit px (bytes), as this paint draws them
 .equ D_CLIP, 74                     @ each meter's clip (bytes)
 .equ D_Y, 84                        @ where the strip was drawn: 2 * its lowest row, in a column
-.equ D_SAVE, 88                     @ the strip's rows under it: 320 columns of 60 bytes
+.equ D_BENCH, 88                    @ MM_BENCH (a test image): frame words 230..239, five tests' least and most cycles
+.equ D_TXT, 128                     @ MM_BENCH: each test's least then most as glyph columns, 60 bytes each (600)
+.equ D_SAVE, 88 + MM_BENCH * 640    @ the strip's rows under it: 320 columns of 60 bytes
 
 .thumb_func
 on_word:                            @ -> r0 the on word's address
@@ -101,6 +103,16 @@ mm_frame:                           @ r1 the frame
     str r2, [r6], #4
     subs r7, #1
     bne 1b
+.if MM_BENCH
+    add.w r5, r1, #920              @ words 230..239
+    add.w r6, r4, #D_BENCH
+    movs r7, #10
+2:  ldr r2, [r5], #4
+    ror.w r2, r2, #16
+    str r2, [r6], #4
+    subs r7, #1
+    bne 2b
+.endif
     b mf_paint
 mf_same:
     ldr r0, [r4, #D_SAME]
@@ -225,6 +237,25 @@ ms_n:
     adds r6, #1
     cmp r6, #N_MTR
     bne ms_meter
+.if MM_BENCH
+    movs r6, #0                     @ each test's numbers as glyph columns
+mb_txt:
+    add.w r0, r4, #D_BENCH
+    ldr.w r0, [r0, r6, lsl #3]
+    movs r1, #60
+    add.w r2, r4, #D_TXT
+    mla r1, r6, r1, r2
+    bl num_text
+    add.w r0, r4, #D_BENCH + 4
+    ldr.w r0, [r0, r6, lsl #3]
+    movs r1, #60
+    add.w r2, r4, #D_TXT + 300
+    mla r1, r6, r1, r2
+    bl num_text
+    adds r6, #1
+    cmp r6, #N_GRP
+    bne mb_txt
+.endif
     @ the columns: r5 the strip of column x (r6), r7 x within its group, r8 the group
     movs r6, #0
     movs r7, #0
@@ -259,7 +290,16 @@ ms_col:
     cmp r10, #0
     it ne
     ldrne r2, =C_RED                @ the name: red while either side holds a clip
+.if MM_BENCH
+    add.w r1, r4, #D_TXT + 300
+    movs r0, #BAR_W
+    mla r1, r8, r0, r1
+    ldrb r12, [r1, r9]              @ the most's column, in L's rows
+    ldr r2, =C_WHITE
+    add.w r1, r4, #D_TXT
+.else
     adr.w r1, labels
+.endif
     movs r0, #BAR_W
     mla r1, r8, r0, r1
     ldrb r1, [r1, r9]               @ the name's column: bit 0 the top row
@@ -286,10 +326,21 @@ ms_draw:                            @ r1 the name's bits, r2 its colour, r12 L's
     bne 2b
     strh r9, [r0], #2
     strh r9, [r0], #2
+.if MM_BENCH
+    movs r10, #6                    @ p[12..18] the most, bit 6 first
+3:  lsr.w r11, r12, r10
+    tst r11, #1
+    ite ne
+    strhne r2, [r0], #2
+    strheq r9, [r0], #2
+    subs r10, #1
+    bpl 3b
+.else
     movs r10, #7
 3:  strh r12, [r0], #2              @ p[12..18] L
     subs r10, #1
     bne 3b
+.endif
     strh r9, [r0], #2
     strh r9, [r0], #2
     movs r10, #6                    @ p[21..27] the name, bit 6 first
@@ -313,6 +364,53 @@ ms_draw:                            @ r1 the name's bits, r2 its colour, r12 L's
     bne ms_col
 ms_out:
     pop {r4-r11, pc}
+
+.if MM_BENCH
+.thumb_func
+num_text:                           @ r0 an unsigned number -> its digits' glyph columns at r1 (60 bytes), from the left
+    push {r4-r7, lr}
+    sub sp, #16
+    mov r4, r1
+    movs r2, #0
+    movs r3, #60
+1:  subs r3, #1
+    strb r2, [r4, r3]
+    bne 1b
+    mov r5, sp
+    movs r6, #0
+    movs r7, #10
+2:  udiv r2, r0, r7
+    mls r3, r2, r7, r0
+    strb r3, [r5, r6]
+    adds r6, #1
+    mov r0, r2
+    cmp r0, #0
+    bne 2b
+    adr.w r2, digits
+    movs r3, #0
+3:  subs r6, #1
+    ldrb r1, [r5, r6]
+    add.w r1, r1, r1, lsl #2
+    add r1, r2
+    add.w r12, r4, r3
+    ldrb r0, [r1]
+    strb r0, [r12]
+    ldrb r0, [r1, #1]
+    strb r0, [r12, #1]
+    ldrb r0, [r1, #2]
+    strb r0, [r12, #2]
+    ldrb r0, [r1, #3]
+    strb r0, [r12, #3]
+    ldrb r0, [r1, #4]
+    strb r0, [r12, #4]
+    adds r3, #6
+    cmp r3, #54
+    bhi 4f
+    cmp r6, #0
+    bne 3b
+4:  add sp, #16
+    pop {r4-r7, pc}
+.endif
 
 .thumb_func
 bar_colour:                         @ r0 the bar's column, r1 the meter's lit px, r2 its clip -> r0 the column's colour
@@ -340,6 +438,11 @@ labels:
 lit:
     MM_LIT
     MM_UNLIT
+.if MM_BENCH
+.balign 4
+digits:
+    MM_DIGITS
+.endif
 .balign 4
 data:
     .space D_SAVE + 320 * 60

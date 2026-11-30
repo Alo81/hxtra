@@ -8,6 +8,8 @@ reads them and draws the strip just before each painted buffer is shown, putting
 The strip shows at the top while long_press's Meters function (a virtual footswitch, tools/features/long_press.py) has it on,
 and at the bottom of the Mixer's own drawn pages (tools/features/mixer_page.py), where the page leaves 30 rows black, always.
 Built with HX_IO_MIX, from a checkout only (WEB False)."""
+import os
+
 FLAG = 'HX_IO_MIX'
 WEB = False
 ORDER = 105                         # after long_press (100), whose lp_meters word turns the strip on, and mixer_page (104)
@@ -23,6 +25,11 @@ FONT = {'A': (0x7C, 0x12, 0x11, 0x12, 0x7C), 'D': (0x7F, 0x41, 0x41, 0x22, 0x1C)
         'H': (0x7F, 0x08, 0x08, 0x08, 0x7F), 'I': (0x00, 0x41, 0x7F, 0x41, 0x00), 'M': (0x7F, 0x02, 0x0C, 0x02, 0x7F),
         'N': (0x7F, 0x04, 0x08, 0x10, 0x7F), 'O': (0x3E, 0x41, 0x41, 0x41, 0x3E), 'P': (0x7F, 0x09, 0x09, 0x09, 0x06),
         'R': (0x7F, 0x09, 0x19, 0x29, 0x46), 'S': (0x46, 0x49, 0x49, 0x49, 0x31), 'T': (0x01, 0x01, 0x7F, 0x01, 0x01)}
+DIGITS = ((0x3E, 0x51, 0x49, 0x45, 0x3E), (0x00, 0x42, 0x7F, 0x40, 0x00), (0x42, 0x61, 0x51, 0x49, 0x46),
+          (0x21, 0x41, 0x45, 0x4B, 0x31), (0x18, 0x14, 0x12, 0x7F, 0x10), (0x27, 0x45, 0x45, 0x45, 0x39),
+          (0x3C, 0x4A, 0x49, 0x49, 0x30), (0x01, 0x71, 0x09, 0x05, 0x03), (0x36, 0x49, 0x49, 0x49, 0x36),
+          (0x06, 0x49, 0x49, 0x29, 0x1E))
+BENCH_FLAG = 'HX_DDR2_BENCH'        # a test image: src/sharc/ddr2_bench.asm's cycle counts in place of the names and L bars
 GREEN, YELLOW, ORANGE, RED = 0x3fd24a, 0xf5d000, 0xff8a00, 0xff2020
 UNLIT, TICK, SEP, WHITE = 0x262626, 0x707070, 0x505050, 0xffffff
 STALE = 0xa01010                    # the line under the strip while nothing comes from the DSP
@@ -45,10 +52,11 @@ def lit(c):
     return GREEN if c < ZERO - 18 else YELLOW if c < ZERO - 6 else ORANGE if c < ZERO else RED
 
 
-def inc(toggle, showing=0):
+def inc(toggle, showing=0, bench=False):
     """mixer_meter.inc: the on word's address (0: the module's own), mixer_page's mp_showing (0: none), the groups' meters,
     labels and the bar colours."""
-    lines = [f'.equ MM_TOGGLE, {toggle:#x}', f'.equ MM_SHOWING, {showing:#x}', f'.equ N_GRP, {len(GROUPS)}', f'.equ BAR_W, {BAR_W}', f'.equ ZERO, {ZERO}',
+    lines = [f'.equ MM_TOGGLE, {toggle:#x}', f'.equ MM_SHOWING, {showing:#x}', f'.equ MM_BENCH, {int(bool(bench))}',
+             '.macro MM_DIGITS', '    .byte ' + ', '.join(str(b) for d in DIGITS for b in d), '.endm', f'.equ N_GRP, {len(GROUPS)}', f'.equ BAR_W, {BAR_W}', f'.equ ZERO, {ZERO}',
              f'.equ C_RED, {rgb565(RED):#x}', f'.equ C_SEP, {rgb565(SEP):#x}', f'.equ C_STALE, {rgb565(STALE):#x}', f'.equ C_WHITE, {rgb565(WHITE):#x}',
              '.macro MM_ORDER', '    .byte ' + ', '.join(str(i) for _, l, r in GROUPS for i in (l, r)), '.endm',
              '.macro MM_LABELS'] + ['    .byte ' + ', '.join(map(str, label_columns(n))) for n, _, _ in GROUPS] + ['.endm']
@@ -68,7 +76,8 @@ def apply(p):
     if 'output_mixer' not in p.values:
         raise SystemExit('mixer_meter: the meters are the I/O mixer\'s (HX_IO_MIX)')
     page = p.modules.get('src/m4/mixer_page.s')
-    m = p.module('src/m4/mixer_meter.s', inc={'mixer_meter.inc': inc(toggle_word(p), page['mp_showing'] if page else 0)})
+    m = p.module('src/m4/mixer_meter.s', inc={'mixer_meter.inc': inc(toggle_word(p), page['mp_showing'] if page else 0,
+                                                                     bool(os.environ.get(BENCH_FLAG)))})
     p.chain_ptr(RX_CB_LIT, RX_CB, before=m['mm_frame'])
     p.chain_bl(LOCK, LOCK_FN, after=m['mm_restore'])
     p.chain_bl(SHOW, SHOW_FN, before=m['mm_show'])

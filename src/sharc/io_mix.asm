@@ -233,6 +233,7 @@ xm_l: R2 = MAX(R2, R0);
     R8 = R8 + R1;
     I4 = R8;
     CALL xm_frame;
+//BENCH    CALL X_BENCH;                    // ddr2_bench.asm, in a test image with HX_DDR2_BENCH
     RTS;
 
 xm_frame:                               // I4 a frame buffer: the tag R7 and the ten meters into its tail when it is a frame

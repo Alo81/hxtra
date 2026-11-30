@@ -32,10 +32,11 @@ def swap(u):
 
 
 class Strip:
-    def __init__(self, m4emu, toggle=TOGGLE, showing=SHOWING):
-        key = (toggle, showing)
+    def __init__(self, m4emu, toggle=TOGGLE, showing=SHOWING, bench=False):
+        key = (toggle, showing, bench)
         if key not in _code:
-            _code[key] = m4emu.assemble('src/m4/mixer_meter.s', MODS, IDS, inc={'mixer_meter.inc': mm.inc(toggle, showing)})
+            _code[key] = m4emu.assemble('src/m4/mixer_meter.s', MODS, IDS,
+                                        inc={'mixer_meter.inc': mm.inc(toggle, showing, bench)})
         code, self.sym = _code[key]
         self.m = m4emu.M4(code, MOD)
         self.m.stub(REDRAW)
@@ -49,13 +50,15 @@ class Strip:
     def on(self, v=1):
         self.m.u32(TOGGLE, v)
 
-    def frame(self, peaks, clips=(), tag=0x4D):
+    def frame(self, peaks, clips=(), tag=0x4D, bench=()):
         """A frame from the DSP: word 219 the tag and a new count, 220..229 the peaks (bit 31 for the meters in clips)."""
         self.count += 1
         self.m.write(FRAME, bytes(1024))
         self.m.u32(FRAME + 4 * 219, swap((tag << 24) | self.count))
         for i, p in enumerate(peaks):
             self.m.u32(FRAME + 4 * (220 + i), swap(f2u(p) | (0x80000000 if i in clips else 0)))
+        for i, v in enumerate(bench):
+            self.m.u32(FRAME + 4 * (230 + i), swap(v))
         self.m.call(self.sym['mm_frame'] + MOD, 0, FRAME)
 
     def paint(self, k=0, under=None):
@@ -255,3 +258,26 @@ def test_drawn_on_the_mixer_page_it_asks_for_paints(m4emu):
     for _ in range(64):
         s.frame([0.0] * 10)
     assert len(s.m.calls(REDRAW)) == 2
+
+
+def digit_columns(n):
+    cols = []
+    for ch in str(n):
+        cols += list(mm.DIGITS[int(ch)]) + [0]
+    return (cols + [0] * mm.BAR_W)[:mm.BAR_W]
+
+
+def test_a_bench_image_draws_each_tests_least_and_most_in_place_of_the_names_and_l_bars(m4emu):
+    s = Strip(m4emu, bench=True)
+    s.on()
+    nums = [7, 12, 290, 301, 1234, 98765, 3, 4294967295, 0, 55]
+    s.frame([0.5] * 10, bench=nums)
+    fb = s.paint()
+    white = mm.rgb565(mm.WHITE)
+    for g in range(5):
+        for k, row0 in ((0, NAME_ROW), (1, L_ROW - 3)):
+            cols = digit_columns(nums[2 * g + k])
+            for c in range(mm.BAR_W):
+                for bit in range(7):
+                    want = white if cols[c] >> bit & 1 else 0
+                    assert s.px(fb, 64 * g + 2 + c, row0 + bit) == want, (g, k, c, bit)

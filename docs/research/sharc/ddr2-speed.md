@@ -83,6 +83,24 @@ cache and costs about 4 a pass.
   graph's executor, the primitives' C helpers, the link's interrupts) and how much only at boot, a preset load or a parameter
   change is not known yet.
 
+### Hot and cold, a first split [verified offline, 2026-11-30: `scratchpad/study/hotcold.py`, reachability over `visa_dis.py`'s disassembly]
+
+Following direct jumps, calls, CJUMPs and DO loop ends from the registry's 218 distinct process pointers (word 5 of each row,
+the per-block work) and, separately, from its other 498 pointers (control and set-up functions):
+
+| Internal code (50,169 words: 11,670 ISA instructions, 65,329 VISA parcels) | Words |
+| --- | --- |
+| reached from process code: **hot** | 15,595 (6,799 ISA, 10,794 parcels) |
+| reached only from control and set-up code: **cold** | 1,380 (226 ISA, 2,082 parcels) |
+| reached from neither: the framework (graph executor, interrupts, link, boot, preset load), not followed | about 33,200 |
+
+- Indirect calls are not followed, so some code reached from process code by a function pointer is counted under "neither", and
+  a cold function may also be called from the framework every block. Either way a wrong call costs DSP time, never correctness:
+  code moved to DDR2 still runs.
+- So about **1,400 words of control-only code, plus the unused primitives' ~780, could move to DDR2 at no cost a block**: about
+  2,100 words, four times Block 3's room beside 3 NAM slots. The framework's 33,000 words hold the rest; splitting them needs its
+  entries (the block interrupt and the executor that calls each process pointer, the boot path, the preset load).
+
 ## Candidates, by words freed for the cost
 
 1. **NAM's cold code to DDR2** [hypothesis: not built; its loops are small, so they run from the cache]: 309 instructions (about 464 words) at the top of Block 3

@@ -86,6 +86,8 @@ def plan(img, e):
             return None, f'{a:#x} {t!r} does not re-assemble to itself'
         moved.append(t48)
         a += n
+        if len(moved) > 2:
+            return None, f'{e:#x}: more than two instructions to move'
         if PLAIN_CALL.match(t):
             if a - e < need:
                 return None, f'{e:#x}: a CALL first, and too short'
@@ -105,8 +107,7 @@ def asm(img, entries=ENTRIES):
            '//@@HOOKS ' + ','.join(f'{e:#x}:{n}' for e, _, n in hooks),
            '//@@DATA',
            'CC_FLAG:  .space 1                      // not 0 from the input readers (xi_mix) to X_METER: in a block',
-           'EC_R0:    .space 1                      // the stubs\' saves (interrupts masked while they are in use)',
-           'EC_R1:    .space 1',
+           'EC_SAVE:  .space 5                      // ec_hit saves R0, R1, R2, I4, L4 (interrupts masked)',
            'XG_R1:    .space 1                      // X_GSTART\'s save of R1',
            'EC_BLK:   .space 1                      // blocks in this window',
            'EC_CALL:  .space 3                      // called (sticky), a bit an entry',
@@ -169,26 +170,58 @@ def asm(img, entries=ENTRIES):
            '    R0 = DM(255, I4);', '    R1 = TRAIL;', '    COMP(R0, R1);', '    IF NE RTS;',
            '    R0 = I4;', '    R1 = 230;', '    R0 = R0 + R1;', '    I1 = R0;', '    I5 = EC_OUT;',
            '    LCNTR = 10, DO ec_b2 UNTIL LCE;', '      R0 = DM(I5, 1);', 'ec_b2: DM(I1, 1) = R0;', '    RTS;',
-           '//@@DDR2']
+           '//@@DDR2',
+           'ec_hit:                                 // from stub k (EC_S0 + 4k): its entry was called',
+           '    PUSH STS;',
+           '    BIT CLR MODE1 0x201000;             // IRPTEN, PEYEN',
+           '    NOP;',
+           '    DM(EC_SAVE + 0) = R0;',
+           '    DM(EC_SAVE + 1) = R1;',
+           '    DM(EC_SAVE + 2) = R2;',
+           '    DM(EC_SAVE + 3) = I4;',
+           '    DM(EC_SAVE + 4) = L4;',
+           '    L4 = 0;',
+           '    R0 = PCSTK;                         // EC_S0 + 4k + 1',
+           '    R1 = EC_S0 + 1;',
+           '    R0 = R0 - R1;',
+           '    R0 = LSHIFT R0 BY -2;               // k',
+           '    R1 = EC_WIN;',
+           '    R1 = R0 + R1;',
+           '    I4 = R1;',
+           '    R1 = DM(0, I4);',
+           '    R1 = R1 + 1;',
+           '    DM(0, I4) = R1;',
+           '    R1 = 31;',
+           '    R1 = R0 AND R1;',
+           '    R2 = 1;',
+           '    R2 = LSHIFT R2 BY R1;               // the bit',
+           '    R0 = LSHIFT R0 BY -5;               // the word',
+           '    R1 = EC_CALL;',
+           '    R1 = R0 + R1;',
+           '    I4 = R1;',
+           '    R1 = DM(0, I4);',
+           '    R1 = R1 OR R2;',
+           '    DM(0, I4) = R1;',
+           '    R1 = DM(CC_FLAG);',
+           '    R1 = PASS R1;',
+           '    IF EQ JUMP eh_x;',
+           '    R1 = EC_GRAPH;',
+           '    R1 = R0 + R1;',
+           '    I4 = R1;',
+           '    R1 = DM(0, I4);',
+           '    R1 = R1 OR R2;',
+           '    DM(0, I4) = R1;',
+           'eh_x:',
+           '    L4 = DM(EC_SAVE + 4);',
+           '    I4 = DM(EC_SAVE + 3);',
+           '    R2 = DM(EC_SAVE + 2);',
+           '    R1 = DM(EC_SAVE + 1);',
+           '    R0 = DM(EC_SAVE + 0);',
+           '    POP STS;',
+           '    RTS;                                // (its pipeline refill puts the status back in effect first)']
     for k, (e, moved, n) in enumerate(hooks):
-        w, bit = k >> 5, 1 << (k & 31)
-        out += [f'EC_S{k}:                                 // {e:#x}: {" / ".join(moved)}',
-                '    PUSH STS;',
-                '    BIT CLR MODE1 0x201000;             // IRPTEN, PEYEN',
-                '    NOP;',
-                '    DM(EC_R0) = R0;',
-                '    DM(EC_R1) = R1;',
-                f'    R0 = DM(EC_WIN + {k});', '    R0 = R0 + 1;', f'    DM(EC_WIN + {k}) = R0;',
-                f'    R1 = {bit:#x};',
-                f'    R0 = DM(EC_CALL + {w});', '    R0 = R0 OR R1;', f'    DM(EC_CALL + {w}) = R0;',
-                '    R0 = DM(CC_FLAG);', '    R0 = PASS R0;', f'    IF EQ JUMP ec_x{k};',
-                f'    R0 = DM(EC_GRAPH + {w});', '    R0 = R0 OR R1;', f'    DM(EC_GRAPH + {w}) = R0;',
-                f'ec_x{k}:',
-                '    R0 = DM(EC_R0);',
-                '    R1 = DM(EC_R1);',
-                '    POP STS;',
-                '    NOP;                                // the restored status in effect']
-        out += [f'    {t};' for t in moved]
+        out += [f'EC_S{k}:                                 // {e:#x}: {" / ".join(moved)}', '    CALL ec_hit;']
+        out += [f'    {t};' for t in moved] + ['    NOP;'] * (2 - len(moved))
         out += [f'    JUMP {e + n:#x};']
     return '\n'.join(out) + '\n'
 

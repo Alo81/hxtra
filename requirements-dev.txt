@@ -1,5 +1,6 @@
 numpy
 pytest
+pytest-xdist
 pyusb
 unicorn==2.1.4
 msgpack

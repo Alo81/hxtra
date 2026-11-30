@@ -104,7 +104,8 @@ def main():
         os.environ["HX_SPLASH_GLYPHS"] = ",".join(f"{e}={os.path.abspath(path)}" for e, path in glyphs)
     out = os.path.abspath(argv[argv.index("-o") + 1]) if "-o" in argv else \
         os.path.join(HERE, "build", f"{unit}_v3.80.0_HXtra.hxf")
-    build = os.path.join(HERE, "build")
+    # intermediates; HX_BUILD_DIR moves them (pytest -n gives each worker its own, tests/conftest.py)
+    build = os.environ.get("HX_BUILD_DIR") or os.path.join(HERE, "build")
     os.makedirs(build, exist_ok=True)
     asm = os.path.join(build, "nam_lite.asm")
     image = os.path.join(build, "nam_lite.l6ia")

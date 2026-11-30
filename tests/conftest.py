@@ -1,5 +1,7 @@
 import json
+import os
 import re
+from pathlib import Path
 
 import pytest
 
@@ -47,6 +49,14 @@ def m4emu():
     pytest.importorskip("unicorn", reason="no unicorn (pip install unicorn)")
     import m4emu
     return m4emu
+
+
+def pytest_configure(config):
+    """Under pytest -n (pytest-xdist, docs/tooling.md) each worker gets its own build.py intermediates folder,
+    build/xdist-gwN: build.py's default, build/, is one folder, and two builds at once would overwrite each other."""
+    worker = os.environ.get("PYTEST_XDIST_WORKER")
+    if worker and not os.environ.get("HX_BUILD_DIR"):
+        os.environ["HX_BUILD_DIR"] = str(Path(__file__).resolve().parent.parent / "build" / f"xdist-{worker}")
 
 
 def pytest_collection_modifyitems(config, items):

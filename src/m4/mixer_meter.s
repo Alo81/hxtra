@@ -8,9 +8,11 @@
 @ - mm_restore, after the UI loop's lock before it paints a buffer: when the strip was drawn into the last buffer shown, the buffer
 @   about to be painted is that one's copy (the loop's GPDMA copies each shown buffer into the next), so the strip's rows go back
 @   to what was under it (save), and the views paint over the stock pixels.
-@ - mm_show, before the UI loop shows the buffer it painted (r0): keeps the strip's rows (save) and draws the strip over them.
+@ - mm_show, before the UI loop shows the buffer it painted (r0): keeps the strip's rows (save) and draws the strip over them:
+@   at the top while the on word is 1, and at the bottom, in rows the page leaves black, while a drawn Mixer page shows
+@   (mixer_page.s mp_showing, MM_SHOWING; 0 without it), on or not.
 @ The framebuffer is column-major RGB565, pixel (x, y) at fb + 2 * (240 * x + y), y counting up from the bottom: the strip is
-@ rows Y0..239 of each column, 60 bytes at fb + 480 * x + 2 * Y0.
+@ rows Y0..239 of each column (0..29 at the bottom), 60 bytes at fb + 480 * x + 2 * Y0.
 @ A peak p in dB is 20 log10 p = 6.0206 log2 p; log2 p is near (bits(p) - bits(1.0)) / 2^23 (within 0.09, 0.5 dB), so the high
 @ word of (bits - 0x3F800000) * 3083 is floor(dB), integer maths only (the threads' FPU context is not ours).
 @ Position independent, assembled by tools/m4asm.py at build time.
@@ -41,7 +43,8 @@
 .equ D_PEAK, 24                     @ the ten peaks as the DSP sent them
 .equ D_N, 64                        @ each meter's lit px (bytes), as this paint draws them
 .equ D_CLIP, 74                     @ each meter's clip (bytes)
-.equ D_SAVE, 84                     @ the strip's rows under it: 320 columns of 60 bytes
+.equ D_Y, 84                        @ where the strip was drawn: 2 * its lowest row, in a column
+.equ D_SAVE, 88                     @ the strip's rows under it: 320 columns of 60 bytes
 
 .thumb_func
 on_word:                            @ -> r0 the on word's address
@@ -52,6 +55,25 @@ on_word:                            @ -> r0 the on word's address
     adds r0, #D_OWN
 .endif
     bx lr
+
+.thumb_func
+where:                              @ -> r0 2 * the strip's lowest row this paint (the bottom on a drawn Mixer page, whatever the
+    push {r4, lr}                   @ on word says; else the top while it is on), or -1: none
+.if MM_SHOWING
+    ldr r3, =MM_SHOWING | 1
+    blx r3
+    cmp r0, #0
+    itt ge
+    movge r0, #0
+    popge {r4, pc}
+.endif
+    bl on_word
+    ldr r0, [r0]
+    cmp r0, #0
+    ite ne
+    movne r0, #2 * Y0
+    moveq.w r0, #-1
+    pop {r4, pc}
 
 .thumb_func
 mm_frame:                           @ r1 the frame
@@ -86,14 +108,16 @@ mf_same:
     itt lo
     addlo r0, #1
     strlo r0, [r4, #D_SAME]
-mf_paint:                           @ a paint every 32 frames while the strip shows, and one when it comes or goes
+mf_paint:                           @ a paint every 32 frames while the strip shows, and one when the on word changes
     bl on_word
     ldr r0, [r0]
     ldr r1, [r4, #D_WAS]
     str r0, [r4, #D_WAS]
     cmp r0, r1
     bne mf_req
-    cbz r0, mf_out
+    ldr r1, [r4, #D_DRAWN]
+    orrs r0, r1
+    beq mf_out
     ldr r1, [r4, #D_FRAMES]
     lsls r1, r1, #27
     bne mf_out
@@ -114,8 +138,10 @@ mm_restore:                         @ the strip's rows of the buffer about to be
     ldr r0, =FB_INDEX
     ldr r0, [r0]
     ldr r1, =FB_SIZE
-    ldr r2, =FB0 + 2 * Y0
-    mla r0, r0, r1, r2              @ its strip
+    ldr r2, =FB0
+    mla r0, r0, r1, r2
+    ldr r1, [r4, #D_Y]
+    add r0, r1                      @ its strip, where it was drawn
     add.w r1, r4, #D_SAVE
     bl copy_in
 1:  pop {r4, pc}
@@ -154,13 +180,16 @@ copy_out:                           @ the strip at r0 -> save at r1
 mm_show:                            @ r0 the buffer the UI loop painted, about to be shown
     push {r4-r11, lr}
     adr.w r4, data
-    add.w r5, r0, #2 * Y0           @ its strip
-    bl on_word
-    ldr r0, [r0]
-    cbnz r0, 1f
+    mov r5, r0
+    bl where
+    cmp r0, #0
+    bge 1f
+    movs r0, #0
     str r0, [r4, #D_DRAWN]
     b ms_out
-1:  mov r0, r5
+1:  str r0, [r4, #D_Y]
+    add r5, r0                      @ its strip
+    mov r0, r5
     add.w r1, r4, #D_SAVE
     bl copy_out
     movs r0, #1

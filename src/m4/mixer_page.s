@@ -385,6 +385,20 @@ mp_restore:                         @ the stock screen back, as on coming back f
     pop {r4, r5, r6, pc}
 
 .thumb_func
+mp_showing:                         @ () -> r0 the drawn page on screen 0..MP_PAGES - 1, or -1 (src/m4/mixer_meter.s asks, as it paints)
+    push {r4, lr}
+    movs r0, #GLOBAL_VIEW
+    ldr r3, =IS_CURRENT
+    blx r3
+    cbz r0, 1f
+    adr.w r0, mp_data
+    ldr r0, [r0, #D_PANEL]
+    bl mp_page
+    pop {r4, pc}
+1:  mov.w r0, #-1
+    pop {r4, pc}
+
+.thumb_func
 mp_draw_top:                        @ after the top view's paint (fb, view)
     adr.w r2, mp_data
     str r1, [r2, #D_TOP]

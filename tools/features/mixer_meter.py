@@ -5,11 +5,12 @@ on its last 6 px while it holds a clip (an output at full scale or an input at 1
 The line under the strip is grey while the DSP's meters arrive, red when none have for 512 frames (about half a second).
 The DSP measures them (src/sharc/io_mix.asm X_METER, xi_meter) and sends them in frame words 219..229; src/m4/mixer_meter.s
 reads them and draws the strip just before each painted buffer is shown, putting back what was under it before the next paint.
-The strip shows while long_press's Meters function (a virtual footswitch, tools/features/long_press.py) has it on.
+The strip shows at the top while long_press's Meters function (a virtual footswitch, tools/features/long_press.py) has it on,
+and at the bottom of the Mixer's own drawn pages (tools/features/mixer_page.py), where the page leaves 30 rows black, always.
 Built with HX_IO_MIX, from a checkout only (WEB False)."""
 FLAG = 'HX_IO_MIX'
 WEB = False
-ORDER = 105                         # after long_press (100), whose lp_meters word turns the strip on
+ORDER = 105                         # after long_press (100), whose lp_meters word turns the strip on, and mixer_page (104)
 
 RX_CB_LIT, RX_CB = 0x28da6134, 0x10001095       # the receive callback of the DSP stream (frames of 256 words), as gr.py
 SHOW, SHOW_FN = 0x28db80a8, 0x28d98730          # the UI loop's call that shows the buffer it painted (r0 the buffer)
@@ -44,9 +45,10 @@ def lit(c):
     return GREEN if c < ZERO - 18 else YELLOW if c < ZERO - 6 else ORANGE if c < ZERO else RED
 
 
-def inc(toggle):
-    """mixer_meter.inc: the on word's address (0: the module's own), the groups' meters, labels and the bar colours."""
-    lines = [f'.equ MM_TOGGLE, {toggle:#x}', f'.equ N_GRP, {len(GROUPS)}', f'.equ BAR_W, {BAR_W}', f'.equ ZERO, {ZERO}',
+def inc(toggle, showing=0):
+    """mixer_meter.inc: the on word's address (0: the module's own), mixer_page's mp_showing (0: none), the groups' meters,
+    labels and the bar colours."""
+    lines = [f'.equ MM_TOGGLE, {toggle:#x}', f'.equ MM_SHOWING, {showing:#x}', f'.equ N_GRP, {len(GROUPS)}', f'.equ BAR_W, {BAR_W}', f'.equ ZERO, {ZERO}',
              f'.equ C_RED, {rgb565(RED):#x}', f'.equ C_SEP, {rgb565(SEP):#x}', f'.equ C_STALE, {rgb565(STALE):#x}', f'.equ C_WHITE, {rgb565(WHITE):#x}',
              '.macro MM_ORDER', '    .byte ' + ', '.join(str(i) for _, l, r in GROUPS for i in (l, r)), '.endm',
              '.macro MM_LABELS'] + ['    .byte ' + ', '.join(map(str, label_columns(n))) for n, _, _ in GROUPS] + ['.endm']
@@ -65,7 +67,8 @@ def toggle_word(p):
 def apply(p):
     if 'output_mixer' not in p.values:
         raise SystemExit('mixer_meter: the meters are the I/O mixer\'s (HX_IO_MIX)')
-    m = p.module('src/m4/mixer_meter.s', inc={'mixer_meter.inc': inc(toggle_word(p))})
+    page = p.modules.get('src/m4/mixer_page.s')
+    m = p.module('src/m4/mixer_meter.s', inc={'mixer_meter.inc': inc(toggle_word(p), page['mp_showing'] if page else 0)})
     p.chain_ptr(RX_CB_LIT, RX_CB, before=m['mm_frame'])
     p.chain_bl(LOCK, LOCK_FN, after=m['mm_restore'])
     p.chain_bl(SHOW, SHOW_FN, before=m['mm_show'])

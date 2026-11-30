@@ -15,6 +15,7 @@ MODS = features.load()
 IDS = setting_ids.by_name()
 MOD = 0x28e60000
 TOGGLE = 0x28e5f000
+SHOWING = 0x28e5e000                        # a stand-in for mixer_page.s mp_showing: answers Strip.page
 FRAME = 0x28a00000
 FB0, FB_SIZE, FB_INDEX = 0x28d1ce98, 0x25800, 0x281f322c
 REDRAW = 0x28db8508
@@ -31,13 +32,16 @@ def swap(u):
 
 
 class Strip:
-    def __init__(self, m4emu, toggle=TOGGLE):
-        key = toggle
+    def __init__(self, m4emu, toggle=TOGGLE, showing=SHOWING):
+        key = (toggle, showing)
         if key not in _code:
-            _code[key] = m4emu.assemble('src/m4/mixer_meter.s', MODS, IDS, inc={'mixer_meter.inc': mm.inc(toggle)})
+            _code[key] = m4emu.assemble('src/m4/mixer_meter.s', MODS, IDS, inc={'mixer_meter.inc': mm.inc(toggle, showing)})
         code, self.sym = _code[key]
         self.m = m4emu.M4(code, MOD)
         self.m.stub(REDRAW)
+        self.page = -1
+        if showing:
+            self.m.stub(SHOWING, lambda m: m.reg('r0', self.page))
         self.m.u32(TOGGLE, 0)
         self.m.u32(FB_INDEX, 0)
         self.count = 0
@@ -67,6 +71,10 @@ class Strip:
     def px(self, fb, x, row):
         """The pixel at x, row rows down from the top of the screen."""
         return struct.unpack('<H', self.m.read(fb + 2 * (240 * x + 239 - row), 2))[0]
+
+    def low(self, fb, x, row):
+        """The pixel at x, row rows down from the top of the bottom strip (rows 0..29 of the screen's bottom 30)."""
+        return self.px(fb, x, 210 + row)
 
 
 def fill(m, fb, colour):
@@ -208,3 +216,42 @@ def test_the_build_hooks_the_frame_the_paint_lock_and_the_show():
     assert branch_target(mm.SHOW, rd(mm.SHOW, 4)) != mm.SHOW_FN
     assert branch_target(mm.LOCK, rd(mm.LOCK, 4)) != mm.LOCK_FN
     assert struct.unpack('<I', rd(mm.RX_CB_LIT, 4))[0] != mm.RX_CB
+
+
+def test_on_a_drawn_mixer_page_it_draws_at_the_bottom_whatever_the_on_word(m4emu):
+    s = Strip(m4emu)
+    fill(s.m, FB0, 0x1234)
+    s.page = 3
+    s.frame([0.5] * 10)
+    fb = s.paint()
+    assert all(s.px(fb, x, r) == 0x1234 for x in (0, 70, 319) for r in range(30)), 'the top as it was'
+    g = 2
+    n = sum(s.low(fb, 64 * g + 2 + c, L_ROW) == mm.rgb565(mm.lit(c)) for c in range(mm.BAR_W))
+    assert n == bar_px(20 * math.log10(0.5))
+    assert s.low(fb, 100, 29) == mm.rgb565(mm.SEP)
+    s.on()
+    fb = s.paint()
+    assert all(s.px(fb, x, r) == 0x1234 for x in (0, 70, 319) for r in range(30)), 'on, still only the bottom'
+
+
+def test_leaving_the_mixer_page_puts_the_bottom_rows_back(m4emu):
+    s = Strip(m4emu)
+    fill(s.m, FB0, 0x1111)
+    s.page = 0
+    s.frame([0.5] * 10)
+    s.paint(0)
+    s.m.write(FB0 + FB_SIZE, s.m.read(FB0, FB_SIZE))
+    s.page = -1
+    fb = s.paint(1)
+    assert all(s.low(fb, x, r) == 0x1111 for x in (0, 70, 200, 319) for r in range(30))
+
+
+def test_drawn_on_the_mixer_page_it_asks_for_paints(m4emu):
+    s = Strip(m4emu)
+    s.page = 1
+    s.frame([0.0] * 10)
+    s.paint()
+    s.m.log.clear()
+    for _ in range(64):
+        s.frame([0.0] * 10)
+    assert len(s.m.calls(REDRAW)) == 2

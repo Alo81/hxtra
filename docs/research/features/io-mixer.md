@@ -207,3 +207,15 @@ The user first pictured the mixer as options on the presets' IN and OUT blocks. 
    - the Volume knob in both Volume Knob Controls settings.
 2. **The M4 side**, in the order above.
 3. **The Input Mixer**, as above, after a unit check of which Input composites run.
+
+## EXP pedals driving mixer levels [hypothesis: disassembly only, not built]
+
+The stock Controller Assign can only target block parameters, so today an EXP pedal cannot move a mixer level (MIDI CCs from
+outside can). The pedals reach the controllers through the same dispatch the MIDI CCs do, `0x28dde408(controllers, controller,
+number, value)`: its only callers are MIDI receive (`0x28d9b91a`, controller 8), the footswitch path (`0x28dd123a`) and two
+sites in one task loop, `0x28de12ba` (controller 1) and `0x28de1282` (controller 2), each run when a flag at `[x + 0x24ba]` /
+`[x + 0x24bb]` is set, reading the pedal's value with `0x28db9270(pedal 0 or 1, &value)` first [verified offline]. So EXP 1 / EXP
+2 are most likely controllers 1 and 2 there, and a feature could chain those two calls as `um_midi` owns MIDI's: a Mixer
+setting per pedal naming a level (or an output's own level) that the pedal's value 0..1 sets, one code to the DSP a move, as a
+CC does now. To check on the unit: that those sites run on a pedal move (not only on a preset load), the value's range, and how
+often they fire during a sweep.

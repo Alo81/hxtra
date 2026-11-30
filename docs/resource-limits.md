@@ -83,7 +83,7 @@ The HX Stomp has two processors. The **M4** (LPC4350, the CPU) runs the screen, 
 1. M4 CPU headroom (a DWT `CYCCNT` sample shown in a settings value).
 2. The GR wrapper's cycles per call, with several hooked cores in one preset (EMUCLK, as `tools/nam_meter.py` does).
 3. Whether the internal DSP heaps (`0x965ed..`, `0xe1a00..0xe3cf1`) run short in a full preset.
-4. Our own SHARC code running from DDR2.
+4. ~~Our own SHARC code running from DDR2.~~ Measured (2026-11-30, [research/sharc/ddr2-speed.md](research/sharc/ddr2-speed.md)): 3.5 cycles an instruction at best, about 5.5 typical worst; DDR2 data 2.9 cycles a word sequential, 27 scattered.
 5. The complete list of preset-ID bounds checks.
 
 Update this file when a number changes or an item above is measured.

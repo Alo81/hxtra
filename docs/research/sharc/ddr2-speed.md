@@ -101,6 +101,24 @@ the per-block work) and, separately, from its other 498 pointers (control and se
   2,100 words, four times Block 3's room beside 3 NAM slots. The framework's 33,000 words hold the rest; splitting them needs its
   entries (the block interrupt and the executor that calls each process pointer, the boot path, the preset load).
 
+### With the interrupt vectors [verified offline, 2026-11-30]
+
+The interrupt vector table is the LDR's final block (tag 0, 384 words: 256 instructions at `0x8c000`; `visa_dis.parse_entry2`
+stops before it). Reset jumps to `0x8ea4f`; seven vectors to handlers at `0x8ca98`, `0x8caba`, `0x8cacb`, `0x8cadc`, `0x8caed`,
+`0x8cafe`, `0x8cb0f`; five go through a dispatcher at `0x8ea53` (`PUSH STS; JUMP 0x8ea53 (DB); DM(0xc75ec) = R2; R2 = handler`)
+with VISA handlers `0x17602e`, `0x175f93` (twice), `0x17ab0a`, `0x1762cf`; one to `0x8ed2e`. Walking again with those as roots:
+
+| Reached from | Words |
+| --- | --- |
+| process code or an interrupt handler: hot | 16,770 |
+| reset only (boot and the background loop) | 2,195 |
+| control and set-up pointers only | 1,380 |
+| none of them (reached through function pointers only) | about 29,800 |
+
+So directly reachable cold code is about 3,600 words (reset-only plus control-only), and the unused primitives add ~780. Most of
+the internal code is reached only through indirect calls (`CALL (M,I)`, `JUMP (M,I)`), which the walk does not follow: resolving
+those (the C function-pointer tables in DM, which `tag 4` data holds) is the next step before a full hot/cold map.
+
 ## Candidates, by words freed for the cost
 
 1. **NAM's cold code to DDR2** [hypothesis: not built; its loops are small, so they run from the cache]: 309 instructions (about 464 words) at the top of Block 3

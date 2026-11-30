@@ -13,6 +13,7 @@
 XB_MM:    .word 0x7FFFFFFF, 0, 0x7FFFFFFF, 0, 0x7FFFFFFF, 0, 0x7FFFFFFF, 0, 0x7FFFFFFF, 0   // this window's least and most, a test
 XB_OUT:   .space 10                     // the last window's
 XB_CNT:   .space 1
+CC_FLAG:  .space 1                      // io_mix.asm's //BENCH line at xi_mix writes it (cold_count.asm reads it)
 //@@CODE
 .equ XB_N, 5
 X_BENCH:

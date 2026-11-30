@@ -2,15 +2,14 @@
 //@@ENTRIES 0x1729d5,0x16e7b1,0x175961,0x17379f,0x173925,0x173a7f,0x174073,0x1740c9,0x174197,0x1741c7,0x1744db,0x17493e,0x174a41,0x174b2f,0x174c4d,0x175bad,0x175cb3,0x175cfe,0x175dcb,0x17615a,0x178ade,0x178b59,0x178c43,0x178cde
 //@@DATA
 CC_CNT:   .space 24
-CC_OUT:   .space 10                   // CC_ALL, CC_IRQ, CC_MANY, CC_SEEN, CC_NIRQ, CC_NBG
+CC_FLAG:  .space 1                      // not 0 from the input readers (xi_mix) to X_METER: in a block
+CC_OUT:   .space 10                   // all, in a block, 256+, blocks, calls in blocks, calls outside, counts 0..3
 //@@CODE
 X_BENCH:
-    R0 = IMASKP;
-    R1 = LRPTL;
-    R1 = LSHIFT R1 BY -20;
-    R0 = R0 OR R1;
-    R1 = DM(CC_OUT + 3);
-    R0 = R0 OR R1;
+    R0 = 0;
+    DM(CC_FLAG) = R0;
+    R0 = DM(CC_OUT + 3);
+    R0 = R0 + 1;
     DM(CC_OUT + 3) = R0;
     R0 = DM(CC_CNT + 0);
     DM(CC_OUT + 6) = R0;
@@ -60,10 +59,8 @@ cc_a:
     R0 = DM(CC_OUT + 0);
     R0 = R0 OR R2;
     DM(CC_OUT + 0) = R0;
-    R0 = IMASKP;
-    R1 = LRPTL;
-    R1 = LSHIFT R1 BY -20;
-    R0 = R0 OR R1;
+    R0 = DM(CC_FLAG);
+    R0 = PASS R0;
     IF EQ JUMP cc_bg;
     R0 = DM(CC_OUT + 1);
     R0 = R0 OR R2;

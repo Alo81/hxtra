@@ -278,6 +278,15 @@ meters after the fader (outputs as they leave the jacks), inputs at the jack.
     0 dBFS tone with a mirror shot in the middle, the restore CCs) worked every time. [hypothesis] The M4's trim handle
     (`um_level_now` uses the one path A's last send used) went stale, or the transport parameter stopped being forwarded.
     Next time: read `um_level_now`'s handle and the last code over the editor channel before rebooting.
+- **Flicker on the panel** (the user, 2026-11-30, `HXtra_meters_4`: the strip "flashing in front and behind" the views; every
+  mirror frame looked right) [verified on unit, `flicker-diag` branch, `HXtra_flicker_diag2`]: the LCD controller (LPC43xx-style,
+  `0x40008000`) takes a new `UPBASE` only at its next frame, so a buffer shown last stays on the panel up to a frame after the UI
+  loop moved on, while the mirror reads `UPBASE`. Counted against `UPCURR` (`0x4000802c`, the address its DMA reads): 172 of 533
+  restores wrote into the buffer the panel was reading, putting the views' pixels back under the strip on screen until the
+  strip was drawn again. The stock paints do the same (66 of 1,068 shows) but change only a few pixels between buffers, so
+  nothing shows. **Fix** (30b7ad6, c0230c7): `scan_wait` makes the restore wait, in 1 ms sleeps up to 25, until `UPCURR` has
+  left the buffer. `HXtra_meters_6` (md5 `7a26084e…`): mirror frames all whole, the mirror's rate the same with the strip on and
+  off (25..27 a second); the panel itself to be checked by eye.
 - **Seen once**: one mirror frame on Global Settings had the Home screen's snapshot camera drawn over the strip's PHONES end;
   later frames were clean. [hypothesis] A paint outside the UI loop's paint, or the mirror catching a buffer mid-copy.
 

@@ -219,3 +219,18 @@ sites in one task loop, `0x28de12ba` (controller 1) and `0x28de1282` (controller
 setting per pedal naming a level (or an output's own level) that the pedal's value 0..1 sets, one code to the DSP a move, as a
 CC does now. To check on the unit: that those sites run on a pedal move (not only on a preset load), the value's range, and how
 often they fire during a sweep.
+
+## More sources: where Aux In and pre-EQ Main are (for #207, #133, #190, #148) [verified offline, 2026-11-29: blob 1's parameter map and blob 0's root list, `tools/sharc/pmap_trace.py`, `root_members.py`, `wiring.py`]
+
+Root members as `m<k>` (blob 1's slot k + 1); a buffer number is a slot reused down the list. Init records are (pid, value) pairs.
+
+- **The Return jacks** are read once at the top of the app: `0x2a97` m2 and m3 → buffers 2 and 3. They then go three ways:
+  - m15 / m16 `0x2aac` ch 6 / 7: the dry Return to **USB 7/8**, always.
+  - m19 (`0x600008`, a `0x2338` per side) → m21 / m22 `0x25e6`: **mono buses 4 and 5**, which the Return and FX Loop blocks read (`0x2618` init 4/5 in `0x600035`, `0x600036`, `0x6000e1`, `0x6000e2`).
+  - m24 (`0x600008`) → m25 `0x25e8`: **stereo bus 2, Main's bus** (path A's Main destination adds into it too; m88 `0x261a` reads it).
+  - `returnType` (slot 54) writes m19's and m24's pid 1 (through op `0x25` → lookup `0x58`, and op `0x4e`): Return turns on the first route, Aux In the second [hypothesis on which value turns which on, by the stock behaviour: Aux In sums into Main, a Return block gets the jacks].
+- **So Aux In joins Main ahead of everything on Main:** USB 1/2, Global EQ, the phones' Main monitor, the knob and the jacks. The Output Mixer's bus A already carries it; it can't be mixed back out.
+- **#207 (Aux to the phones only), simplest form:** while an HXtra setting is on, m25's call adds into **stereo bus 1, the phones' bus** (m107 and m130 add into it, m131 reads it before the phones' gains m132/m133) instead of bus 2. m25 is the first `0x25e8` call of a block (no path block has run yet), so a wrapper on `0x25e8`'s process code can redirect its first call (flag cleared by the phones' writer, as `io_mix.asm` does) by setting k = 1. Then the aux reaches the phones only, after the knob's phones gain. Main, USB 1/2 and the Send don't get it. USB 7/8 still has it dry. Its own level would be one gain in that wrapper. With the Output Mixer, the Input Mixer's private Return read is the alternative (`issue-plans.md`), but that also needs `returnType` = Return, which hands the jacks to any Return block.
+- **Main before Global EQ** (#133, a FOH Send): m88 → buffers 5, 6 → m89 / m90 `0x2aac` ch 0/1 (USB 1/2), then m93 `0x600012` (Global EQ) → 7, 8, then USB 1/2 playback is added (m97..m105), the phones' monitor (m107, into bus 1), Main's gains (m118, m122) and the writers (m125, m126). `main_send.asm` already keeps that USB 1/2 input as `S_USB12`: before Global EQ, the knob and USB playback. A Main+Snd "FOH" option is adding `S_USB12` into the Send words instead of `S_MAIN`, without `SEND_VOL`: a few instructions in `main_send.asm`, and one more Path A Out value or a setting.
+- **The phones' Main monitor is after Global EQ and includes USB 1/2 playback** (m107 adds buffers 5, 6 after m105).
+- Still to find for #190 / #148: the dry Main inputs on their way out to USB 5/6 (inside the Input block `0x600000`, not in the root list).

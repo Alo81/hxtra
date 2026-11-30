@@ -2,6 +2,7 @@
 in sight while other settings change. Ten meters in five pairs: IN (Main L/R in), RTN (Return L/R in), MAIN, SEND and PHONES out;
 each a peak that falls about 13 dB a second, -54..+6 dB over 60 px, green, then yellow from -18 dB, orange from -6 dB, and red
 on its last 6 px while it holds a clip (an output at full scale or an input at 1.0, held 1 s); a pair's name turns red with it.
+The line under the strip is grey while the DSP's meters arrive, red when none have for 512 frames (about half a second).
 The DSP measures them (src/sharc/io_mix.asm X_METER, xi_meter) and sends them in frame words 219..229; src/m4/mixer_meter.s
 reads them and draws the strip just before each painted buffer is shown, putting back what was under it before the next paint.
 The strip shows while long_press's Meters function (a virtual footswitch, tools/features/long_press.py) has it on.
@@ -23,6 +24,7 @@ FONT = {'A': (0x7C, 0x12, 0x11, 0x12, 0x7C), 'D': (0x7F, 0x41, 0x41, 0x22, 0x1C)
         'R': (0x7F, 0x09, 0x19, 0x29, 0x46), 'S': (0x46, 0x49, 0x49, 0x49, 0x31), 'T': (0x01, 0x01, 0x7F, 0x01, 0x01)}
 GREEN, YELLOW, ORANGE, RED = 0x3fd24a, 0xf5d000, 0xff8a00, 0xff2020
 UNLIT, TICK, SEP, WHITE = 0x262626, 0x707070, 0x505050, 0xffffff
+STALE = 0xa01010                    # the line under the strip while nothing comes from the DSP
 
 
 def rgb565(c):
@@ -45,7 +47,7 @@ def lit(c):
 def inc(toggle):
     """mixer_meter.inc: the on word's address (0: the module's own), the groups' meters, labels and the bar colours."""
     lines = [f'.equ MM_TOGGLE, {toggle:#x}', f'.equ N_GRP, {len(GROUPS)}', f'.equ BAR_W, {BAR_W}', f'.equ ZERO, {ZERO}',
-             f'.equ C_RED, {rgb565(RED):#x}', f'.equ C_SEP, {rgb565(SEP):#x}', f'.equ C_WHITE, {rgb565(WHITE):#x}',
+             f'.equ C_RED, {rgb565(RED):#x}', f'.equ C_SEP, {rgb565(SEP):#x}', f'.equ C_STALE, {rgb565(STALE):#x}', f'.equ C_WHITE, {rgb565(WHITE):#x}',
              '.macro MM_ORDER', '    .byte ' + ', '.join(str(i) for _, l, r in GROUPS for i in (l, r)), '.endm',
              '.macro MM_LABELS'] + ['    .byte ' + ', '.join(map(str, label_columns(n))) for n, _, _ in GROUPS] + ['.endm']
     lines += ['.macro MM_LIT', '    .hword ' + ', '.join(f'{rgb565(lit(c)):#x}' for c in range(BAR_W)), '.endm']

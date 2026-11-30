@@ -174,6 +174,15 @@ def test_stale_meters_read_nothing(m4emu):
         s.m.call(s.sym['mm_frame'] + MOD, 0, FRAME)      # the same count: the DSP stopped
     fb = s.paint()
     assert lit_count(s, fb, 2, L_ROW) == 0
+    assert s.px(fb, 100, 29) == mm.rgb565(mm.STALE), 'the line under the strip red'
+
+
+def test_the_line_under_the_strip_is_grey_while_meters_arrive(m4emu):
+    s = Strip(m4emu)
+    s.on()
+    s.frame([0.5] * 10)
+    fb = s.paint()
+    assert {s.px(fb, x, 29) for x in range(320)} == {mm.rgb565(mm.SEP)}
 
 
 def test_a_frame_without_the_tag_is_ignored(m4emu):

@@ -3,7 +3,8 @@
 @ Handlers on shared hooks:
 @ - mm_frame, before the DSP stream's receive callback (r1 the frame): frame word 219 tagged 0x4D carries the DSP's block count,
 @   words 220..229 the ten meters' peaks (floats, bit 31 a held clip), halfwords swapped (src/sharc/io_mix.asm X_METER). It keeps
-@   them, and while the strip shows asks for a paint every 32 frames (about 30 a second), and once when it goes away.
+@   them (with no new count for STALE frames, the meters read nothing and the line under the strip turns red), and while the
+@   strip shows asks for a paint every 32 frames (about 30 a second), and once when it goes away.
 @ - mm_restore, after the UI loop's lock before it paints a buffer: when the strip was drawn into the last buffer shown, the buffer
 @   about to be painted is that one's copy (the loop's GPDMA copies each shown buffer into the next), so the strip's rows go back
 @   to what was under it (save), and the views paint over the stock pixels.
@@ -241,8 +242,12 @@ ms_blank:
     mov r12, #0
 ms_draw:                            @ r1 the name's bits, r2 its colour, r12 L's, r3 R's: the column bottom (p[0]) to top
     mov r0, r5
-    ldr r9, =C_SEP
-    strh r9, [r0], #2               @ p[0] the line under the strip
+    ldr r9, [r4, #D_SAME]
+    cmp.w r9, #STALE
+    ite lo
+    ldrlo r9, =C_SEP
+    ldrhs r9, =C_STALE
+    strh r9, [r0], #2               @ p[0] the line under the strip: red while nothing comes from the DSP
     movs r9, #0
     strh r9, [r0], #2
     strh r9, [r0], #2

@@ -247,6 +247,13 @@ def patch_dsp(l6ia_bytes, log=print):
         cold_count = importlib.import_module('cold_count')     # needn't fetch cold_count.py (tests/test_web_build.py)
         ldr += cold_count.entry_blocks(_bench_text(), syms)
         log('[+] Entry 2: cold_count stubs at ' + _bench_text().split('//@@ENTRIES ')[1].split('\n')[0])
+    if os.environ.get(BENCH_FLAG) and '//@@HOOKS ' in _bench_text():       # entry_count: any movable first instruction
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sharc'))
+        import importlib
+        entry_count = importlib.import_module('entry_count')
+        ldr += entry_count.entry_blocks(_bench_text(), syms)
+        log('[+] Entry 2: entry_count stubs at %d entries' % _bench_text().split('//@@HOOKS ')[1].split('\n')[0].count(':') + ' entries')
     log(f"[+] Entry 2: the mode word is DM {syms['USB_MODE']:#x}")
     new, _, _ = pa.l6ia.rebuild_archive(l6ia_bytes, {2: pa.l6ia.swap32(pa.inject_sharc_ldr_blocks(e2, ldr))})
     return new

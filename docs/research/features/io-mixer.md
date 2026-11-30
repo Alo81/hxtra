@@ -208,6 +208,45 @@ The user first pictured the mixer as options on the presets' IN and OUT blocks. 
 2. **The M4 side**, in the order above.
 3. **The Input Mixer**, as above, after a unit check of which Input composites run.
 
+## Meters (`HX_IO_MIX`: `src/sharc/io_mix.asm` X_METER, `src/m4/mixer_meter.s`, `tools/features/mixer_meter.py`)
+
+What the user asked for (2026-11-30): the mixer reads the signal live and shows peaking, and a shortcut pops up just the meters
+over the current screen, to watch while changing other settings, as on a mixing desk. Their answers: a strip across the top;
+meters after the fader (outputs as they leave the jacks), inputs at the jack.
+
+- **DSP** [verified offline: ssim, `tests/test_io_mix.py`]: ten meters. The six jack channels' (Main L/R, Send L/R, phones L/R)
+  come from their jack words after the phones' ch 1, the last writer in a block, so a meter shows what leaves the jack whether a
+  mixer row rewrote it or the stock writer left it, the Output Mixer on or off. The four inputs' (Main L/R, Return L/R) come from
+  the Input Mixer's own reads at the jack, which now run every block, the Input Mixer on or off; Off, the samples still go on as
+  the stock reader left them. Each meter is a peak that falls 0.9995 a block (about 13 dB a second) with a clip hold of 3000
+  blocks (1 s): an output from `0x7FFF0000` (full scale; the writers clip at `0x7fffff80`), an input from 1.0. Cost: 103 more
+  instructions in Block 3 and 21 words; about 4 reader calls and 160 loop passes a block more than before.
+- **To the M4** [verified on unit, 2026-11-30, `HXtra_meters_2`, md5 `b64ee2e2…`]: no scan. The stock send code keeps its two
+  frame buffers at `DM(0xc4cc5) + k * DM(0xc4cc7)` ([m4/dsp-link.md](../m4/dsp-link.md)); in each whose first word is
+  `0xFACEF00D` and last `0xD00FECAF`, X_METER writes word 219 (`0x4D` and a block count) and 220..229 (the peaks as floats, bit
+  31 a held clip). The M4 reads them halfwords swapped, as the GR meter's. On the unit the strip's line stays grey (fresh counts
+  arriving), where it turns red after 512 frames without one.
+- **Screen** [verified offline: `tests/test_mixer_meter.py`; on the unit, below]: `mm_show`, before the UI loop's call that
+  shows the buffer it painted (`0x28db80a8`, `bl 0x28d98730`), keeps the strip's 30 rows of every column and draws the strip
+  over them; `mm_restore`, after the loop's lock before it paints (`0x28db8040`), puts those rows back into the buffer about to be
+  painted (the loop's GPDMA copies each shown buffer into the next), so the views paint over stock pixels and the strip never
+  stays behind. Five pairs, 64 px each: a 5x7 name, then L and R bars of 60 px, -54..+6 dB, 1 px a dB (log2 from the float's
+  bits, within 0.5 dB), green, yellow from -18, orange from -6, a 0 dB tick; a held clip lights 0..+6 dB red and turns the name
+  red. While the strip shows, the frame handler asks for a paint every 32 frames (about 30 a second).
+- **Where it shows**: at the top while long_press's **Meters** function is on (a virtual footswitch FS6..FS10's Function, the
+  value after Mixer; FS1..FS5 Hold reach them); at the bottom of the Mixer's drawn pages always, in the 30 rows the page leaves
+  black (`mixer_page.s` mp_showing), so the page's title stays clear.
+- **On the unit** (2026-11-30, `HXtra_meters_2` and `_3`, md5 `11fea70f…`, the page5 feature set): the strip draws over Home,
+  Global Settings and the Mixer pages; off, Home's top comes back pixel for pixel; a preset change and back with it on, then off,
+  leaves the screen clean; on the Mixer's Main L page it sits at the bottom with the title clear. A 440 Hz tone on USB 1/2 from
+  Windows (winmm): MAIN and PHONES read -50 dB at -2 dBFS and nothing at -8 (the Volume knob was low: about 48 dB down), so 6 dB
+  moved the reading past the -54 dB floor as expected. SEND showed only onsets (up to -23 dB at the tone's start and at a level
+  change, then falling to nothing at the meter's release while the tone went on): what feeds the Send in that preset (path B)
+  gates or ducks a steady tone [hypothesis; the user's preset, not looked into]. Not yet seen: an input meter (nothing plugged
+  in), a clip, and the Edit view.
+- **Seen once**: one mirror frame on Global Settings had the Home screen's snapshot camera drawn over the strip's PHONES end;
+  later frames were clean. [hypothesis] A paint outside the UI loop's paint, or the mirror catching a buffer mid-copy.
+
 ## EXP pedals driving mixer levels [hypothesis: disassembly only, not built]
 
 The stock Controller Assign can only target block parameters, so today an EXP pedal cannot move a mixer level (MIDI CCs from

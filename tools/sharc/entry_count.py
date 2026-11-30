@@ -3,12 +3,12 @@
 successor: an entry's first instruction can be anything movable, not only the compiled C's MODIFY(I7, -n), and the stubs assume
 no register is free, so hand-written assembly and the 48-bit ISA code can be counted too.
 
-Each hooked entry's first instruction(s), at least 3 parcels in VISA or one 48-bit ISA instruction, become a JUMP to a stub in
-DDR2 that:
-  - saves the status (PUSH STS) and masks interrupts and SIMD (the save words are not reentrant);
-  - saves R0 and R1 in fixed words, counts the call in this window, sets the entry's bit in "called" and, inside a block's graph
-    (CC_FLAG, set by X_GSTART at io_mix.asm's xi_mix and cleared by X_BENCH), in "in a graph";
-  - restores R0, R1 and the status, runs the moved instruction(s), re-assembled as 48-bit, and jumps back.
+Each hooked entry's first instruction(s), at least 3 parcels in VISA or one 48-bit ISA instruction, become a JUMP to its stub
+in DDR2: CALL ec_hit, the moved instruction(s) re-assembled as 48-bit (one or two; NOPs pad to 4 instructions), and a JUMP back.
+Four instructions a stub keeps Entry 2 inside its 512 KiB. ec_hit finds the entry from its return address (PCSTK), saves the
+status (PUSH STS) and masks interrupts and SIMD (its save words are not reentrant), saves the registers it uses in fixed words
+(L4 set to 0 while it indexes), counts the call in this window, sets the entry's bit in "called" and, inside a block's graph
+(CC_FLAG, set by X_GSTART at io_mix.asm's xi_mix and cleared by X_BENCH), in "in a graph", and puts everything back.
 Every 4,096 blocks (about 1.4 s) X_BENCH makes the "busy" mask: the entries called BUSY times or more in that window. Frame words
 230..239 (drawn by the meter strip with MM_BENCH): 0 the windows since start, 1..3 called (entries 0..31, 32..63, 64..95),
 4..6 in a graph, 7..9 busy in the last window.

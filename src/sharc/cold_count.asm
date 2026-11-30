@@ -3,21 +3,15 @@
 //@@DATA
 CC_CNT:   .space 24
 CC_OUT:   .space 10                   // CC_ALL, CC_IRQ, CC_MANY, CC_SEEN, CC_NIRQ, CC_NBG
-.equ CC_ALL, CC_OUT
-.equ CC_IRQ, CC_OUT + 1
-.equ CC_MANY, CC_OUT + 2
-.equ CC_SEEN, CC_OUT + 3
-.equ CC_NIRQ, CC_OUT + 4
-.equ CC_NBG, CC_OUT + 5
 //@@CODE
 X_BENCH:
     R0 = IMASKP;
     R1 = LRPTL;
     R1 = LSHIFT R1 BY -20;
     R0 = R0 OR R1;
-    R1 = DM(CC_SEEN);
+    R1 = DM(CC_OUT + 3);
     R0 = R0 OR R1;
-    DM(CC_SEEN) = R0;
+    DM(CC_OUT + 3) = R0;
     R0 = DM(CC_CNT + 0);
     DM(CC_OUT + 6) = R0;
     R0 = DM(CC_CNT + 1);
@@ -59,29 +53,29 @@ cc_hit:                                 // R0 an entry count, R1 its index; R0, 
     R1 = 256;
     COMP(R0, R1);
     IF LT JUMP cc_a;
-    R0 = DM(CC_MANY);
+    R0 = DM(CC_OUT + 2);
     R0 = R0 OR R2;
-    DM(CC_MANY) = R0;
+    DM(CC_OUT + 2) = R0;
 cc_a:
-    R0 = DM(CC_ALL);
+    R0 = DM(CC_OUT + 0);
     R0 = R0 OR R2;
-    DM(CC_ALL) = R0;
+    DM(CC_OUT + 0) = R0;
     R0 = IMASKP;
     R1 = LRPTL;
     R1 = LSHIFT R1 BY -20;
     R0 = R0 OR R1;
     IF EQ JUMP cc_bg;
-    R0 = DM(CC_IRQ);
+    R0 = DM(CC_OUT + 1);
     R0 = R0 OR R2;
-    DM(CC_IRQ) = R0;
-    R0 = DM(CC_NIRQ);
+    DM(CC_OUT + 1) = R0;
+    R0 = DM(CC_OUT + 4);
     R0 = R0 + 1;
-    DM(CC_NIRQ) = R0;
+    DM(CC_OUT + 4) = R0;
     JUMP cc_out;
 cc_bg:
-    R0 = DM(CC_NBG);
+    R0 = DM(CC_OUT + 5);
     R0 = R0 + 1;
-    DM(CC_NBG) = R0;
+    DM(CC_OUT + 5) = R0;
 cc_out:
     R2 = DM(1, I7);
     MODIFY(I7, 1);

@@ -1,7 +1,7 @@
-"""Output Mixer levels: a Global Settings section of its own, one setting a crosspoint: how much of each bus source (A L, A R:
+"""Output Mixer levels, one setting a crosspoint, shown on the Mixer page (tools/features/mixer_page.py): how much of each bus source (A L, A R:
 the Main bus; B L, B R: the Send bus) each output jack channel (Main L/R, Send L/R, the phones' L/R) plays, Off or -60..+12 dB
-in 1 dB steps. 24 settings, three a page; their defaults are stock routing (tools/patch_usbmon.py MIX_STOCK). They act while
-Ins/Outs > Output Mixer is On (tools/features/io_mixer.py), and the Volume knob still turns every jack after them.
+in 1 dB steps. 24 settings, and each output's own level; their defaults are stock routing (tools/patch_usbmon.py MIX_STOCK). They act while
+Mixer > Output Mixer is On (tools/features/io_mixer.py), and the Volume knob still turns every jack after them.
 
 src/m4/usb_monitor.s sends each level to the DSP as a level code on USB Input Trim (tools/patch_usbmon.py level_code: the value
 of a setting is its step, 0 silence, n n - 61 dB), all of them with each send of path A's destination (a preset load, a boot)

@@ -59,4 +59,4 @@ All on RAM runs from `next`. The Volt 4 had the phones on input 1 and Main on in
 
 ## The Output Mixer
 
-- Global Settings > Ins/Outs > Output Mixer (`HX_IO_MIX`, needs `HX_USB_MONITOR`) rides in the same USB Input Trim code, +16 × 1000, and mixes buses A and B into each jack channel: [io-mixer.md](io-mixer.md).
+- Global Settings > Mixer > Output Mixer (`HX_IO_MIX`, needs `HX_USB_MONITOR`) rides in the same USB Input Trim code, +16 × 1000, and mixes buses A and B into each jack channel: [io-mixer.md](io-mixer.md).

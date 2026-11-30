@@ -71,3 +71,26 @@ settings, IDs, storage and MIDI, with `MENU = False` (no sections of their own).
 To check on the unit: the press codes 3 and 4 as the Upper and Lower Knob's (as the turns' knob codes,
 [usb-input.md](usb-input.md)); that the paint order leaves nothing of the stock screen on a drawn page; that leaving one brings
 back the bottom half too; the layout and fonts (screenshots with HX_SCREEN_MIRROR).
+
+### After the first unit run (2026-11-29) [verified on unit, images HXtra_mixer_page_3/_4.hxf, screenshots]
+
+- **Knob steps**: the stock step `0x28dfe6a8` (as `virtual_settings.s virt_turn`, a limits record built in `mp_step`) for
+  every knob, so the mixer turns as a stock setting does. The Upper and Lower Knob send one count a detent (the stock view
+  steps a section a count), so `mp_turn` multiplies theirs by 4: one detent, one dB [verified on unit: one Upper Knob count
+  0dB -> -1dB].
+- **The top half**: every drawn page's levels as a group of small vertical faders (the four sources, then the output's own
+  level), 40 px a group, the shown page's lit (blue sources, white level), the others grey; L or R under each group and the
+  pair's name over each two (Main, Send, Phones, In Blk), the shown one white. The title row holds the output (left) and its
+  own level ("Level -1dB", right).
+- **PAGE round**: PAGE> released on the last page goes to the first, PAGE< on the first to the last (`mp_release`: the page set,
+  the press flags `[view+0x46/0x47]` cleared so the stock release does nothing, then the stock step's own repaint under the
+  widget lock: `0x28dce854(view)`, `0x28dcf4d8(top view)`) [verified on unit].
+- **Opening at Ins/Outs**: `mp_enter` chains the first call (`0x28dcf43a`, `bl 0x28dc5964`) of the panel handler's first-show
+  path, with the view in r2. Left in the Mixer, the section becomes Ins/Outs (page 0) and the top view follows through
+  `0x28dcf53c(top view, section)`, the Upper Knob's own section change [verified on unit].
+- **Output Mixer On** is on the Mixer's first page only (io_mixer `MENU = False`); Ins/Outs ends with Path A Out again.
+- **Long press**: FS6..FS10 Function **Mixer** (value 13, after GlobalEQ) writes the Mixer's category | 0x80 into the Global
+  Settings view's section (`0x2812957c + 0xa`, the view the handlers take) and asks for view 3 and panel 9 (the panel handle
+  table `0x28e2505c`); `mp_enter` opens the first drawn page for that mark. Not from the tuner or Global Settings itself.
+  [verified on unit: FS8 Function = Mixer, FS3 held, Main L shown; FS8 put back to Stomp 8.]
+- **MIDI**: the window is 38 CCs, the Input Mixer's levels last; a CC repaints Global Settings while it shows.

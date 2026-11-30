@@ -186,8 +186,8 @@ blocks and the calls inside and outside a graph.
   interrupt code apart. Both read 0 in the graph itself.
 - **Inside a block's graph:** only `0x17493e`, about 190 a second.
 - **Outside it: about 1,850 calls a second at idle.** `0x175961` makes 165 of them; the rest come from the other "busy"
-  entries below. The **Poly engine also runs outside the graph** (about 400 a second each for `0x1729d5` and `0x16e7b1`). This
-  fits the USB requests that time out while "Deway" is loaded: the background work that answers USB is starved.
+  entries below. The **Poly engine also runs outside the graph** (about 400 a second each for `0x1729d5` and `0x16e7b1`). (Round 3
+  below shows Deway still leaves 21% idle, so its USB timeouts aren't from running out of time overall.)
 
 | Over boot, idle, knob turns and "Deway" | Entries | Code they reach (words) |
 | --- | --- | --- |
@@ -205,11 +205,72 @@ blocks and the calls inside and outside a graph.
 - Truly cold code confirmed so far is small: **about 870 words** (rare plus never). 5,200 safe-cold words remain uncounted
   (entries whose prologue isn't a single `MODIFY`, or reached only by calls inside the counted code).
 
+### Round 3: where a block's time goes, preset by preset [verified on unit, 2026-11-30, `HXtra_idle_2` (md5 `09c5c4e1…`)]
+
+**The DSP's top level.** Reset (`0x8ea4f`) runs set-up and then `main`'s loop at `0x1736c3`, which only idles:
+
+```
+0x173780 R0 = 0x4c4b40              // 5,000,000
+0x173783 R1 = EMUCLK
+0x173787 R0 = R0 - 1
+0x173788 IF GT JUMP 0x173787        // the spin
+0x17378b R0 = EMUCLK ... R1 = R0 - R1
+0x173793 R0 = 0x4f32d05d            // 3.0e9
+0x173796 CALL 0x8cca0               // a float divide: 3.0e9 / cycles
+0x173799 DM(0xc2fd5) = R0           // the idle figure (KIT_UNIT_MEASUREMENTS.md: 100 = all idle)
+```
+
+So everything else runs from interrupts. The block graph and the background work run as tasks started from the vector
+table's dispatcher (`0x8ea53`). IMASKP reads 0 inside the graph (round 2): the dispatcher leaves interrupt level before it
+runs them. **Spare time is what that loop gets, and the stock firmware already measures it.**
+
+`src/sharc/idle_bench.asm` (`HX_DDR2_BENCH=1 HX_BENCH_ASM=src/sharc/idle_bench.asm`) shows three figures for every block,
+each as the least, the most and the latest over a window of 4,096 blocks:
+- **idle:** that word;
+- **graph:** cycles from the first input reader call (`X_GSTART`, from `io_mix.asm` `xi_mix`) to `X_METER` at the
+  phones' writer;
+- **block period:** cycles between `X_METER` calls.
+
+The rest of the block, 100% less idle and graph, is the interrupts and the background work. `tools/unit/idlerun.sh` loaded
+each of the user's 72 presets and read the strip. A block is 147,000..153,000 cycles, 150,000 on average. The
+figures held steady within a preset: idle's least and latest differ by less than a point.
+
+| Over 73 presets | Least | Median | Most |
+| --- | --- | --- | --- |
+| idle | 4.4% ("Supro JC Dual") | 20.0% | 73.9% ("Sub Stan") |
+| block graph, mean | 18.9% | 70.4% | 87.7% ("Supro JC Dual") |
+| interrupts and background | 6.6% | **7.7%** | 37.4% ("Thumpa") |
+
+- **The background is small and steady:** 6.6..10.4% (10,000..15,600 cycles a block) in 65 of the 73 presets, whatever the
+  graph's size. That is the framework's own work (the link to the M4, the control path, the busy entries of round 2) plus
+  the interrupt handlers.
+- **Eight presets carry 31..37%:** "Thumpa" (2), "Cyc", "B", "Deway", "Dooku", "buke" and "BASS". In Deway and Dooku that is
+  the Poly engine (round 1). The other six never ran the Poly entries in round 1, so some other model runs a large
+  background task, about 35,000..45,000 cycles a block more than the others. Which model, and whether its work could move, is open.
+- **Idle runs low.** 12 presets leave under 10%, 4 under 6%. The graph, not the background, uses the time in those.
+- **Deway leaves 21% idle**, so its USB timeouts are not a lack of time overall. They are more likely the order the tasks
+  run in (the Poly engine's work ahead of the USB answers) or its bursts (a frame about every 8th block). Not checked.
+
+**What this means for #6**
+
+- **The background can't take slower code at scale.** Moving busy background code to DDR2 makes it 3.5..4 times slower.
+  At the 7.7% median (interrupts included, so an upper bound), all of it moved would cost up to 20..23% more of the block, more than the idle left in 46 of the user's
+  73 presets. Then the background would run late: preset loads, control and USB answers.
+- **Only rarely-run code is a fair trade:** start-up, preset loads, parameter changes. That is the ~870 confirmed-cold words,
+  plus whatever the uncounted 5,200 hold.
+- **The graph is where both the time and most of the code are** (a median of 70% of the block). Code there only moves at a
+  cycle cost the M4's cost table must be told about (candidate 5 below). A heavy preset's idle (4..10%) bounds how much
+  can be added.
+- **The idle figure is a ready gauge for any DSP change.** Read it before and after with `idle_bench.asm`, or from DM
+  `0xc2fd5` directly, over the same presets.
+
 **Next.**
 
-1. Measure the background loop's spare time (idle and under "Deway"). That says how much background code DDR2 can take.
-2. Count the remaining 5,200 words. That needs a hook for other prologues, or one at each run's first instruction.
-3. Trial-move the ~870 confirmed-cold words and check boot, preset loads and the control paths.
+1. Count the remaining 5,200 safe-cold words. That needs a hook for other prologues, or one at each run's first instruction.
+2. Trial-move the ~870 confirmed-cold words; check boot, preset loads and the control paths, and that idle doesn't move.
+3. Find the background task in the six non-Poly heavy presets (counters on the background's busy entries, preset by
+   preset).
+4. Deway's USB timeouts: the scheduler's task priorities (the dispatcher at `0x8ea53` and its handlers).
 
 ## Candidates, by words freed for the cost
 

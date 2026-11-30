@@ -79,12 +79,14 @@ Design and findings: [features/io-mixer.md](features/io-mixer.md), [features/mix
 
 ## DDR2 and DSP headroom (fork #6, `ddr2-bench`)
 
-Everything measured so far is in [sharc/ddr2-speed.md](sharc/ddr2-speed.md). Next:
-1. Finish the per-preset sweep of where a block's time goes (graph, background, idle) and decide how much background code DDR2
-   can take.
-2. Count the remaining ~5,200 safe-cold words (a hook for other prologues, or one at each run's first instruction).
-3. Trial-move the ~870 confirmed-cold words; check boot, preset loads and the control paths.
-4. Candidates in the note's list (NAM's cold code, our own once-a-block code, stock primitives with short loops).
+Everything measured so far is in [sharc/ddr2-speed.md](sharc/ddr2-speed.md). Round 3 (2026-11-30) found that the background
+is a steady ~7.7% of a block in most presets, and idle is under 10% in 12 of the user's 73. So only rarely-run code can move
+to DDR2 for free; busy background code can't. Next:
+1. Count the remaining ~5,200 safe-cold words (a hook for other prologues, or one at each run's first instruction).
+2. Trial-move the ~870 confirmed-cold words; check boot, preset loads and the control paths, and that idle doesn't move.
+3. Find the background task in the six non-Poly presets that carry 31..37% ("Thumpa", "Cyc", "B", "buke", "BASS").
+4. Deway's USB timeouts with 21% idle left: the scheduler's task priorities.
+5. Candidates in the note's list (NAM's cold code, our own once-a-block code, stock primitives with short loops).
 
 ## Upstream
 

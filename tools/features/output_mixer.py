@@ -33,7 +33,7 @@ def level(key, label, default):
 
 SETTINGS = tuple(level(f'{d}_{s}', head + b'\n' + tail, STEP_0DB if STOCK[d] == s else 0)
                  for d, head in DESTS for s, tail in SOURCES) + (
-    Setting('cc', b'Mixer\nMIDI CCs', (b'Off',) + tuple(b'CC %d-%d' % (c, c + N_CCS - 1) for c in CC_FIRST[1:])),) + tuple(
+    Setting('cc', b'Mixer\nMIDI CCs', (b'Off',) + tuple(b'%d-%d' % (c, c + N_CCS - 1) for c in CC_FIRST[1:])),) + tuple(
     level(f'{d}_level', head + b'\nLevel', STEP_0DB) for d, head in DESTS)      # each output's own level, on its whole mix
 
 

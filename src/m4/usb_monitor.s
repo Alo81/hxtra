@@ -243,6 +243,8 @@ um_levels:                          @ (r4 the parameter context, r5 the app's in
     push {r4-r8, lr}                @ level, then the Input Mixer's levels and its On last, to the DSP as level codes
     sub sp, #8
     mov r6, r2
+    adr.w r3, um_ctx                @ kept for a MIDI CC's one code (um_level_now)
+    stmia r3, {r4, r5, r6}
     movs r7, #0                     @ the crosspoint: the setting's place after LEVEL_FIRST, in patch_usbmon's row order
 um_levels_next:
     add.w r0, r7, #LEVEL_FIRST
@@ -281,6 +283,16 @@ um_levels_out:                      @ each output's own level, after: codes OUT_
     blo um_levels_out
     add sp, #8
     pop {r4-r8, pc}
+
+um_level_now:                       @ r0 ID, r1 its value just stored, r3 its crosspoint: its one level code to the DSP, on the
+    push {r4, r5, r6, lr}           @ trim the last send of path A used. A CC sends no more than this: um_apply's destination and
+    adr.w r2, um_ctx                @ all 39 codes, from MIDI receive's task at a pedal sweep's rate, hung the unit [verified on unit]
+    ldmia r2, {r4, r5, r6}
+    cbz r4, 1f                      @ none sent yet: the first send of path A sends every level
+    mov r2, r1
+    movs r1, #LEVEL_MAX
+    bl um_one
+1:  pop {r4, r5, r6, pc}
 
 um_one:                             @ r0 ID, r1 its max, r2 its default, r3 its crosspoint; r4, r5, r6 um_levels': its level code
     push {r7, lr}                   @ LEVEL_BASE + 128 * crosspoint + value (io_mix.asm xc_lvl)
@@ -341,7 +353,19 @@ um_midi:                            @ owns MIDI receive's call at 0x28d9b91a of 
     cmp r6, #N_LEVELS + N_OUTS
     it hs
     addhs.w r0, r6, #INPUT_FIRST + 1 - N_LEVELS - N_OUTS
+    mov r4, r0
+    mov r5, r1
     bl hxtra_setting_set
+    mov r3, r6                      @ its crosspoint, as um_levels sends it
+    cmp r6, #N_LEVELS
+    it hs
+    addhs r3, r6, #OUT_XP - N_LEVELS
+    cmp r6, #N_LEVELS + N_OUTS
+    it hs
+    subhs r3, r6, #N_LEVELS + N_OUTS - IN_XP
+    mov r0, r4
+    mov r1, r5
+    bl um_level_now
     movs r0, #3                     @ Global Settings showing: repainted, so the Mixer page follows (src/m4/mixer_page.s)
     ldr r3, =UM_IS_CURRENT
     blx r3
@@ -351,10 +375,6 @@ um_midi:                            @ owns MIDI receive's call at 0x28d9b91a of 
     ldr r3, =UM_REDRAW
     blx r3
 1:
-    adr r2, um_sent
-    movs r3, #0xff
-    strb r3, [r2, #1]
-    bl um_apply
     add sp, #16
     pop {r4-r6, pc}
 um_midi_stock:
@@ -395,3 +415,7 @@ HXTRA_SETTING_GET
 .ltorg
 um_sent:                            @ what um_send last sent for path A: its destination in byte 0, the mode code in byte 1
     .word 0xffff
+.if IO_MIX
+um_ctx:                             @ um_levels' parameter context, the app's instance and the trim's handle, 0 before any
+    .word 0, 0, 0
+.endif

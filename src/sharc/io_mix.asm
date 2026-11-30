@@ -15,6 +15,13 @@
 // mode 0 (X_PHM) the phones take their own level instead, A with Main's taken out (PH / VOL_T, at most 1); a row on the phones is
 // then used only in a block where the phones' level was found (the Level gain that ran last before a phones writer wrote its
 // input, as main_send.asm finds Main's), and otherwise the phones stay stock. Every level change ramps over the block.
+// The meters (src/m4/mixer_meter.s shows them): after the phones' ch 1, the end of a block, X_METER takes each jack channel's
+// peak from its words as they leave (whether a row rewrote them or the stock writer left them), and the Input Mixer's reads give
+// each input's at the jack (read every block, the Input Mixer On or not). Each meter is a peak that falls DECAY a block (about
+// 13 dB a second) and a clip hold: CLIP_HOLD blocks (1 s) from the last block an output reached OUT_CLIP or an input 1.0. The ten
+// go to the M4 in the tail of the DSP's outgoing frame (m4/dsp-link.md): the stock send code keeps its two buffers at
+// DM(FRAME_PTR) + k * DM(FRAME_STRIDE), k 0 and 1; in each whose first word is MAGIC and last TRAIL, word MTR_W is MTR_TAG and a
+// block count, then MTR_W + 1 + i meter i's peak, bit 31 set while it holds a clip.
 // The mode word: the M4 adds MIX_CODE * 1000 to Path A Out's code while Mixer is On; X_CTRL takes it off into X_ON and hands the
 // rest to CTRL_80 (usb_monitor.asm).
 // tools/patch_usbmon.py appends it after main_send.asm (whose S_I1, G_I0, G_I2, VOL_T and the .equs of both it uses), with its
@@ -42,6 +49,16 @@
 .equ ROW, 11                            // X_ROWS' words a row
 .equ N_ROWS, 6                          // then each row's output level
 .equ TWO, 0x40000000
+.equ N_MTR, 10                          // the meters: the six X_ROWS rows' jack channels, then the inputs Main L, Main R, Return L, Return R
+.equ DECAY, 0x3F7FDF3B                  // 0.9995 a block: about 13 dB a second
+.equ CLIP_HOLD, 3000                    // blocks: 1 s
+.equ OUT_CLIP, 0x7FFF0000               // a jack word this high is full scale (the writers clip at 0x3f7ffffe, 0x7fffff80 fixed)
+.equ FRAME_PTR, 0xc4cc5                 // the stock send code's two frame buffers (m4/dsp-link.md)
+.equ FRAME_STRIDE, 0xc4cc7
+.equ MAGIC, 0xFACEF00D
+.equ TRAIL, 0xD00FECAF
+.equ MTR_W, 219                         // frame words 219..229: free beside the GR meter's (200, 216..218, 250, 251)
+.equ MTR_TAG, 0x4D000000
 
 .section dm XM_DM_BASE
 X_ON:     .space 1                      // the Mixer setting: 1 On
@@ -64,6 +81,9 @@ X_IST:    .word 2, 0, 0, 5, 0, 0, 0, 1  // the readers' own states: Main L and M
 X_IN:     .float 1.0, 0.0, 0.0, 0.0     // L's levels {Main L, Main R, Return L, Return R}, linear
           .float 0.0, 1.0, 0.0, 0.0     // R's
 X_ISAVE:  .space 8
+X_PK:     .space N_MTR                  // the meters' peaks (linear), then their clip holds (blocks left)
+X_HOLD:   .space N_MTR
+X_MCNT:   .space 1                      // blocks metered
 // the four inputs this block, 16 samples each, are kept in X_A and X_B (64 words): those are free until the output writers,
 // which run after every Input block
 
@@ -132,10 +152,10 @@ xk_l: DM(I4, 1) = R0;
 X_PH:                                   // from the phones' writer's wrapper after the stock writer, SIMD off, R0 and R1 saved:
     R0 = 0;                             // I0 the instance; S_I1 its input
     DM(X_INRD) = R0;                    // the end of a block: the Input Mixer reads the inputs again in the next
+    CALL X_SAVE_REGS;
     R0 = DM(X_ON);
     R0 = PASS R0;
-    IF EQ RTS;
-    CALL X_SAVE_REGS;
+    IF EQ JUMP xp_meter;
     R0 = DM(0, I0);
     R2 = 1;
     R0 = R0 AND R2;
@@ -159,7 +179,102 @@ xp_look:
 xp_ch:
     R0 = PASS R0;
     IF NE CALL X_MIX;                   // after ch 1, the last writer in a block
+xp_meter:
+    R0 = DM(0, I0);
+    R1 = 1;
+    R0 = R0 AND R1;
+    IF NE CALL X_METER;                 // after ch 1: every jack word of the block is written
     JUMP X_LOAD_REGS;
+
+X_METER:                                // the jack channels' meters, and the ten into the frames; I0 kept
+    I5 = X_ROWS;
+    L5 = 0;
+    L1 = 0;
+    L4 = 0;
+    M5 = 2;                             // the jack words' stride
+    I4 = X_PK;
+    R6 = -31;
+xm_row:
+    I1 = DM(0, I5);                     // the DM word holding its jack pair's buffer
+    R0 = DM(0, I1);
+    R1 = DM(1, I5);
+    R0 = R0 + R1;
+    I1 = R0;                            // its channel's first word
+    R2 = 0;
+    LCNTR = 16, DO xm_l UNTIL LCE;
+      R0 = DM(I1, M5);
+      R0 = ABS R0;
+xm_l: R2 = MAX(R2, R0);
+    R1 = 0;
+    R3 = OUT_CLIP;
+    COMP(R2, R3);
+    IF GE R1 = PASS R3;
+    F0 = FLOAT R2 BY R6;
+    CALL xm_put;
+    R0 = I5;
+    R1 = ROW;
+    R0 = R0 + R1;
+    I5 = R0;
+    R1 = X_ROWS_END;
+    COMP(R0, R1);
+    IF LT JUMP xm_row;
+    R0 = DM(X_MCNT);
+    R1 = 1;
+    R0 = R0 + R1;
+    DM(X_MCNT) = R0;
+    R1 = 0xFFFFFF;
+    R0 = R0 AND R1;
+    R1 = MTR_TAG;
+    R7 = R0 OR R1;                      // the tag word
+    R8 = DM(FRAME_PTR);
+    I4 = R8;
+    CALL xm_frame;
+    R1 = DM(FRAME_STRIDE);
+    R8 = R8 + R1;
+    I4 = R8;
+    CALL xm_frame;
+    RTS;
+
+xm_frame:                               // I4 a frame buffer: the tag R7 and the ten meters into its tail when it is a frame
+    R0 = DM(0, I4);
+    R1 = MAGIC;
+    COMP(R0, R1);
+    IF NE RTS;
+    R0 = DM(255, I4);
+    R1 = TRAIL;
+    COMP(R0, R1);
+    IF NE RTS;
+    DM(MTR_W, I4) = R7;
+    R0 = I4;
+    R1 = MTR_W + 1;
+    R0 = R0 + R1;
+    I1 = R0;
+    I5 = X_PK;
+    LCNTR = N_MTR, DO xf_l UNTIL LCE;
+      R1 = DM(N_MTR, I5);               // its clip hold
+      R0 = DM(I5, 1);
+      R1 = PASS R1;
+      IF NE R0 = BSET R0 BY 31;
+xf_l: DM(I1, 1) = R0;
+    RTS;
+
+xm_put:                                 // F0 a meter's peak this block, R1 nonzero for a clip, I4 its X_PK word: the meter on, I4 past
+    F2 = DM(0, I4);
+    R3 = DECAY;
+    F2 = F2 * F3;
+    F2 = MAX(F2, F0);
+    DM(0, I4) = F2;
+    R2 = DM(N_MTR, I4);
+    R3 = 1;
+    R2 = R2 - R3;
+    R3 = 0;
+    R2 = MAX(R2, R3);
+    R3 = CLIP_HOLD;
+    R1 = PASS R1;
+    IF NE R2 = PASS R3;
+    DM(N_MTR, I4) = R2;
+    MODIFY(I4, 1);
+    RTS;
 
 X_MIX:                                  // every row in use: its jack words from buses A and B; I0 kept
     DM(X_I0) = I0;
@@ -267,16 +382,11 @@ x_next:
 // routes, the block's L and R are X_IN's rows, and its meters, Level, gate and output follow. The four inputs are read once a
 // block (the first reader call after X_PH), by the stock readers' code with X_IST's own states, so the Main inputs' crossfade
 // moves on once a block, as stock.
+// Off, a reader call runs as stock and leaves its samples so, but the four inputs are still read once a block, for their meters.
 ENTRY_2A94:                             // its stock code sets every register it reads first
-    R0 = DM(X_INON);
-    R0 = PASS R0;
-    IF EQ JUMP CHAIN_2A94;
     R0 = 0;
     JUMP xi_mix;
 ENTRY_2A97:
-    R0 = DM(X_INON);
-    R0 = PASS R0;
-    IF EQ JUMP CHAIN_2A97;
     R0 = 1;
 xi_mix:                                 // R0 0 for a Main reader, 1 for a Return reader
     DM(X_ISAVE + 0) = MODE1;
@@ -313,7 +423,18 @@ xi_read:
     I0 = X_IST + 7;
     I2 = X_A + 48;
     CALL ORIG_2A97;
+    L4 = 0;
+    L5 = 0;
+    I4 = X_PK + 6;                      // the inputs' meters
+    I5 = X_A;
+    CALL xi_meter;
+    CALL xi_meter;
+    CALL xi_meter;
+    CALL xi_meter;
 xi_rows:
+    R0 = DM(X_INON);
+    R0 = PASS R0;
+    IF EQ JUMP xi_out;                  // Off: the samples as the stock call left them
     I0 = DM(X_ISAVE + 1);
     R0 = DM(0, I0);                     // this instance's channel
     R1 = DM(X_ISAVE + 7);
@@ -354,6 +475,7 @@ xi_side:
       F0 = F0 + F1;
       MODIFY(I4, 1);
 xi_l: DM(I5, 1) = R0;
+xi_out:
     I0 = DM(X_ISAVE + 1);
     R0 = DM(X_ISAVE + 2);
     R1 = BLOCK;
@@ -365,6 +487,19 @@ xi_l: DM(I5, 1) = R0;
     L5 = DM(X_ISAVE + 6);
     MODE1 = DM(X_ISAVE + 0);
     RTS;
+
+xi_meter:                               // I5 an input's 16 samples, I4 its X_PK word: its meter on; both past
+    F2 = 0.0;
+    LCNTR = BLOCK, DO xim_l UNTIL LCE;
+      F0 = DM(I5, 1);
+      F0 = ABS F0;
+xim_l: F2 = MAX(F2, F0);
+    R1 = 0;
+    F3 = 1.0;
+    COMP(F2, F3);
+    IF GE R1 = PASS R3;
+    F0 = PASS F2;
+    JUMP xm_put;
 
 // the control function, at XM_CTRL_BASE in DDR2 right after usb_monitor.asm's (tools/block3.py ctrl_place)
 .section pm XM_CTRL_BASE

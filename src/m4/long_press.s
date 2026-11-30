@@ -1,7 +1,7 @@
 @ long_press.s - long-press footswitch actions: in Stomp mode, a latching stomp footswitch 1..5 with a Hold action set and no looper acts on release
 @ when tapped (its press is held back and replayed on the click) and runs the action when held for 1 s: the tuner, a press of FS4/FS5,
 @ or a press of a virtual footswitch FS6..FS10, which runs its FS6..FS10 Function: as Stomp it toggles the blocks assigned to MIDI CC 20..24
-@ (Bypass Assign > MIDI In, where they read FS6..FS10 under the label FootswIn), GlobalEQ opens Global EQ, and any other function
+@ (Bypass Assign > MIDI In, where they read FS6..FS10 under the label FootswIn), GlobalEQ opens Global EQ, Meters shows or hides the I/O mixer's meter strip, and any other function
 @ runs in the stock dispatch's code, as footswitch 1..5's would. In Global EQ, any footswitch press goes Home, as one leaves the tuner.
 @ tools/features/long_press.py owns the footswitch event handler 0x28dd1978 and enters lp_event with the stock handler in r2.
 .syntax unified
@@ -20,6 +20,8 @@
 .equ TOGGLE_EXP, 12                 @ the function that switches EXP 1/2, then toggles its blocks
 .equ GLOBAL_EQ, 12                  @ FS6..FS10 Function's value after TogglEXP, HXtra's own
 .equ MIXER, 13                      @ and after it: Global Settings at the Mixer page
+.equ METERS, 14                     @ then the I/O mixer's meter strip on or off (lp_meters; src/m4/mixer_meter.s draws it)
+.equ REDRAW, 0x28db8509             @ (list B, list A): ask the UI loop for a paint
 .equ GLOBAL_VIEW, 3                 @ gGlobalViewID, with panel 9 (the panel handle table 0x28e2505c)
 .equ GLOBAL_PANEL, 9
 .equ GLOBAL_SETTINGS, 0x2812957c     @ the Global Settings view its handlers take: its section at +0xa
@@ -180,6 +182,8 @@ virtual_press:                      @ r0 virtual footswitch 0..4: its function, 
     beq vp_global_eq
     cmp r0, #MIXER
     beq vp_mixer
+    cmp r0, #METERS
+    beq vp_meters
     adds r0, #1
     add.w r10, r5, r7
     movs r1, #0
@@ -215,6 +219,16 @@ vp_global_eq:
     b vp_out
 vp_mixer:
     bl open_mixer
+    b vp_out
+vp_meters:                          @ the strip on or off, and a paint to show or take it away
+    adr.w r3, lp_meters
+    ldr r0, [r3]
+    eor r0, r0, #1
+    str r0, [r3]
+    movs r0, #1
+    movs r1, #1
+    ldr r3, =REDRAW
+    blx r3
     b vp_out
 vp_tuner:
     bl open_tuner
@@ -552,5 +566,7 @@ latched:                            @ per virtual footswitch 0..4: 1 when the la
     .space 8
 exiting:                            @ per footswitch 0..4: its press left Global EQ
     .space 8
+lp_meters:                          @ 1 while the meter strip shows (METERS toggles it; src/m4/mixer_meter.s reads it)
+    .word 0
 
 HXTRA_SETTING_GET

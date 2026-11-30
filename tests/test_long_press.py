@@ -32,6 +32,7 @@ ON, OFF = 0x3f800000, 0
 GET_FUNCTIONS, FUNCTIONS_BASE = 0x28d9607c, 0x28128a70
 DISPATCH_EXIT = bytes.fromhex('04b0 70bd')      # add sp,#16; pop {r4,r5,r6,pc}: how the dispatch's cases return
 TUNER_FN, STOMP, BANK_UP, PRESET_UP, SNAPSHOT_DN, FS_MODE_UP, TOGGLE_EXP, GLOBAL_EQ, MIXER = 0, 1, 2, 4, 7, 8, 11, 12, 13  # FS6..FS10 Function values
+METERS = 14
 MIXER_CAT, GLOBAL_SETTINGS, GLOBAL_VIEW = 9, 0x2812957c, 3
 TAP_CORE = 0x28d9bfa8
 WIDGET_LOCK, WIDGET_UNLOCK, MEMSET, BLOCK_INFO = 0x28e24970, 0x28e24ae8, 0x28e24b78, 0x28e0fe94
@@ -207,7 +208,7 @@ def test_function_settings():
     for n, s in zip((6, 7, 8, 9, 10), long_press.FUNCTIONS):
         assert (s.key, s.label, s.default) == (f'fs{n}_function', f'Function\nFS{n}'.encode(), STOMP)
         assert s.values == (b'Tuner', f'Stomp {n}'.encode(), b'Bank Up', b'Bank Dn', b'PresetUp', b'PresetDn', b'SnpshtUp',
-                            b'SnpshtDn', b'FS Mode>', b'<FS Mode', b'AllBypas', b'TogglEXP', b'GlobalEQ', b'Mixer')
+                            b'SnpshtDn', b'FS Mode>', b'<FS Mode', b'AllBypas', b'TogglEXP', b'GlobalEQ', b'Mixer', b'Meters')
         assert all(len(v) <= 8 for v in s.values)
     assert FUNCTION_IDS == [0xda, 0xdb, 0xdc, 0xdd, 0xde], 'a unit keeps a setting\'s value by ID: never move it once a build has used it'
 
@@ -482,7 +483,7 @@ def test_tuner_opens_the_tuner_as_a_tuner_hold_does(h):
 
 def test_a_stored_function_out_of_range_reads_stomp(h):
     h.hold_action(1, FS6)
-    h.virtual_function(6, MIXER + 1)
+    h.virtual_function(6, METERS + 1)
     assert h.hold(12) == [('control', CONTROLLERS, 8, 20, ON)]
     assert h.cases == []
 
@@ -693,6 +694,21 @@ def test_mixer_opens_global_settings_at_the_mixer_page(h):
     assert h.requests() == [('view', GLOBAL_VIEW), ('panel', 9)]
     assert h.m.read(GLOBAL_SETTINGS + 0xa, 1)[0] == MIXER_CAT | 0x80
     assert h.cases == [] and not h.m.calls(CONTROL)
+
+
+def test_meters_turns_the_meter_strip_on_and_off_with_a_paint(h):
+    """lp_meters (src/m4/mixer_meter.s reads it) flips on each press, and the UI loop is asked for a paint of both lists."""
+    redraw = 0x28db8508
+    h.m.stub(redraw)
+    h.hold_action(2, FS6 + 3)
+    h.virtual_function(9, METERS)
+    word = CODE + h.sym['lp_meters']
+    assert h.m.u32(word) == 0
+    assert h.run(*held(13)) == ([(13, RELEASE)], 0)
+    assert h.m.u32(word) == 1 and h.m.calls(redraw)[-1][:2] == (1, 1)
+    h.run(*held(13))
+    assert h.m.u32(word) == 0 and h.m.calls(redraw)[-1][:2] == (1, 1)
+    assert h.cases == [] and not h.m.calls(CONTROL) and h.requests() == []
 
 
 @pytest.mark.parametrize('view', [TUNER_VIEW, GLOBAL_VIEW])

@@ -11,6 +11,7 @@ import sasm
 import ssim
 
 MAIN_PTR, SEND_PTR, PHONES_PTR = 0x6f00, 0x6f01, 0x6f02
+FRAME_PTR, FRAME_STRIDE, FRAME0, FRAME1 = 0x6f10, 0x6f11, 0x7400, 0x7600      # the stock send code's frame buffers
 MAIN, SEND, PHONES, CTX, USB = 0x7100, 0x7000, 0x7200, 0x6100, 0x7300
 IN_MAIN, IN_SEND, IN_PHONES = 0x6000, 0x60c0, 0x6040
 WRITERS = {'ORIG_2AA8': (0x90100, MAIN), 'ORIG_2AAB': (0x90200, PHONES), 'ORIG_2AAA': (0x90600, SEND)}
@@ -60,7 +61,7 @@ def build(spec):
     src = pu.dsp_asm(0xe7a00, 0xe5000, {pu.MIX_FLAG: spec})
     subs = [(k, a) for k, (a, _) in WRITERS.items()] + [('SEND_BUF', SEND_PTR), ('ORIG_CTRL_80', CTRL), ('MAIN_BUF', MAIN_PTR),
                                                          ('PHONES_BUF', PHONES_PTR), ('ORIG_2AAC', USB_OUT), ('ORIG_80', GAIN)]
-    subs += list(READERS.items())
+    subs += list(READERS.items()) + [('FRAME_PTR', FRAME_PTR), ('FRAME_STRIDE', FRAME_STRIDE)]
     for k, v in subs:
         src, n = re.subn(r'(\.equ %s,\s*)0x[0-9a-fA-F]+' % k, r'\g<1>%#x' % v, src)
         assert n == 1, k
@@ -121,7 +122,8 @@ rd_l: F5 = F5 + F6;
     secs, syms = sasm.assemble(src, 'io_mix_test')
     s = ssim.Sim()
     s.load(secs)
-    for ptr, buf in ((MAIN_PTR, MAIN), (SEND_PTR, SEND), (PHONES_PTR, PHONES)):
+    for ptr, buf in ((MAIN_PTR, MAIN), (SEND_PTR, SEND), (PHONES_PTR, PHONES), (FRAME_PTR, FRAME0),
+                     (FRAME_STRIDE, FRAME1 - FRAME0)):
         s.wr(ptr, buf)
     return s, syms
 
@@ -398,7 +400,7 @@ def test_input_mixer_off_leaves_the_readers_stock():
     out = readers(dsp)
     assert all(out[n] == pytest.approx(source(n), abs=1e-6) for n in INST)
     assert [s.rd(CHAIN_SEEN), s.rd(CHAIN_SEEN + 1)] == [2, 2], 'each call goes to what the entry had before'
-    assert s.rd(syms['X_IST'] + 1) == 0 and s.rd(RETURN_READS) == 2, 'no reads of its own'
+    assert s.rd(syms['X_IST'] + 1) == 1 and s.rd(RETURN_READS) == 2 + 2, 'its own reads once, for the meters'
 
 
 def test_input_mixer_on_gives_every_reader_its_sides_mix():
@@ -509,3 +511,122 @@ def test_output_codes_follow_the_input_mixers_and_past_them_are_ignored():
     before = [s.rd(syms['X_ROWS'] + k) for k in range(66)]
     set_level(s, syms, pu.LEVEL_BASE + 128 * (pu.OUT_FIRST + 6) + 61)
     assert [s.rd(syms['X_ROWS'] + k) for k in range(66)] == before
+
+
+# the meters
+
+DECAY = u2f(0xf7fdf3b | 0x30000000)
+METERS = ('main_l', 'main_r', 'send_l', 'send_r', 'phones_l', 'phones_r', 'in_main_l', 'in_main_r', 'in_return_l', 'in_return_r')
+
+
+def frame(s, at, whole=True):
+    """A stock frame buffer at at: MAGIC first and TRAIL last (or not, whole False), zeros between."""
+    for k in range(256):
+        s.wr(at + k, 0)
+    s.wr(at, 0xFACEF00D if whole else 0x12345678)
+    s.wr(at + 255, 0xD00FECAF)
+
+
+def meters(s, syms):
+    """{meter: (peak, clip held)} as the DSP keeps them."""
+    return {n: (round(u2f(s.rd(syms['X_PK'] + i)), 6), s.rd(syms['X_HOLD'] + i)) for i, n in enumerate(METERS)}
+
+
+def test_decay_is_0_9995():
+    assert DECAY == pytest.approx(0.9995, abs=1e-7)
+
+
+def test_each_jack_channels_meter_is_its_peak_as_it_left_mixer_on_or_off():
+    for mix in (0, 1):
+        dsp = build(SWAP)
+        s, syms = dsp
+        block(dsp, (AL, AR), (BL, BR), mix=mix)
+        out = block(dsp, (AL, AR), (BL, BR), mix=mix)
+        m = meters(s, syms)
+        for i, jack in enumerate(('main', 'send', 'phones')):
+            for ch, side in enumerate('lr'):
+                peak = max(abs(x) for x in out[jack][ch])
+                assert m[f'{jack}_{side}'][0] == pytest.approx(peak, abs=2e-5), (mix, jack, side)
+                assert m[f'{jack}_{side}'][1] == 0
+
+
+def test_a_meter_falls_0_9995_a_block_and_holds_a_louder_block():
+    dsp = build('1')
+    s, syms = dsp
+    loud, quiet = ([0.5] * 16, [0.5] * 16), ([0.0625] * 16, [0.0625] * 16)
+    block(dsp, loud, (BL, BR), mix=0)
+    for _ in range(3):
+        block(dsp, quiet, (BL, BR), mix=0)
+    assert meters(s, syms)['main_l'][0] == pytest.approx(0.5 * DECAY ** 3, rel=1e-5)
+    block(dsp, loud, (BL, BR), mix=0)
+    assert meters(s, syms)['main_l'][0] == pytest.approx(0.5, rel=1e-5)
+
+
+def test_a_full_scale_output_holds_its_clip_for_a_second():
+    dsp = build('main_l=a_l,b_l')
+    s, syms = dsp
+    hot = ([0.75] * 16, [0.0] * 16)
+    block(dsp, ([0.0] * 16, [0.0] * 16), (BL, BR))
+    assert meters(s, syms)['main_l'][1] == 0
+    block(dsp, hot, ([0.75] * 16, [0.0] * 16))
+    m = meters(s, syms)
+    assert m['main_l'][1] == 3000 and m['main_r'][1] == 0
+    assert m['main_l'][0] == pytest.approx(1.0, abs=1e-4)
+    block(dsp, ([0.0] * 16, [0.0] * 16), (BL, BR))
+    assert meters(s, syms)['main_l'][1] == 2999
+
+
+def test_the_inputs_are_metered_mixer_on_or_off():
+    for on in (False, True):
+        dsp = build('1')
+        s, syms = dsp
+        set_level(s, syms, pu.input_on_code(on))
+        readers(dsp)
+        m = meters(s, syms)
+        for n in INST:
+            assert m['in_' + n][0] == pytest.approx(max(abs(x) for x in source(n)), abs=1e-6), (on, n)
+            assert m['in_' + n][1] == 0
+        readers(dsp)                        # again in the same block: no second read
+        assert meters(s, syms) == m
+
+
+def test_an_input_at_1_0_or_over_holds_a_clip():
+    dsp = build('1')
+    s, syms = dsp
+    readers(dsp)                            # the stand-in Return R gives (1 + 11) / 16 + k / 1024: under 1.0
+    m = meters(s, syms)
+    assert all(m['in_' + n][1] == 0 for n in INST)
+    s.wr(syms['X_IST'] + 7, 5)              # Return R's state 5: (5 + 11) / 16 = 1.0 and over
+    s.wr(syms['X_INRD'], 0)
+    readers(dsp)
+    m = meters(s, syms)
+    assert m['in_return_r'][1] == 3000 and m['in_return_l'][1] == 0
+
+
+def test_the_meters_go_into_each_whole_frame_buffers_tail():
+    dsp = build(SWAP)
+    s, syms = dsp
+    frame(s, FRAME0)
+    frame(s, FRAME1, whole=False)
+    readers(dsp)
+    block(dsp, (AL, AR), (BL, BR))
+    out = block(dsp, (AL, AR), (BL, BR))
+    m = meters(s, syms)
+    assert s.rd(FRAME0 + 219) == 0x4D000000 | 2, 'the tag and the blocks metered'
+    for i, n in enumerate(METERS):
+        assert s.rd(FRAME0 + 220 + i) == f2u(m[n][0]) or u2f(s.rd(FRAME0 + 220 + i)) == pytest.approx(m[n][0], abs=1e-6), n
+    assert all(s.rd(FRAME1 + k) == 0 for k in range(1, 255)), 'not a frame: left alone'
+    assert s.rd(FRAME0 + 218) == 0 and s.rd(FRAME0 + 230) == 0, 'nothing past its own words'
+
+
+def test_a_held_clip_sets_bit_31_of_its_frame_word():
+    dsp = build('main_l=a_l,b_l')
+    s, syms = dsp
+    frame(s, FRAME0)
+    frame(s, FRAME1)
+    hot = ([0.75] * 16, [0.0] * 16)
+    block(dsp, hot, hot)
+    block(dsp, hot, hot)
+    for at in (FRAME0, FRAME1):
+        assert s.rd(at + 220) >> 31 == 1 and u2f(s.rd(at + 220) & 0x7fffffff) == pytest.approx(1.0, abs=1e-4)
+        assert s.rd(at + 221) >> 31 == 0

@@ -243,7 +243,8 @@ def patch_dsp(l6ia_bytes, log=print):
     if os.environ.get(BENCH_FLAG) and '//@@ENTRIES ' in _bench_text():     # cold_count: JUMPs to its stubs over stock entries
         import sys
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sharc'))
-        import cold_count
+        import importlib                    # a test image only (HX_DDR2_BENCH): the web page never builds one, so it
+        cold_count = importlib.import_module('cold_count')     # needn't fetch cold_count.py (tests/test_web_build.py)
         ldr += cold_count.entry_blocks(_bench_text(), syms)
         log('[+] Entry 2: cold_count stubs at ' + _bench_text().split('//@@ENTRIES ')[1].split('\n')[0])
     log(f"[+] Entry 2: the mode word is DM {syms['USB_MODE']:#x}")

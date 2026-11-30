@@ -255,6 +255,22 @@ meters after the fader (outputs as they leave the jacks), inputs at the jack.
   - **Release** [verified, mirror frames at about 11 a second]: after the tone stopped, MAIN fell from 49 px to 1 px in 3.6 s,
     13 dB a second as `DECAY` intends.
   - Still not seen: an input meter (IN, RTN: needs a source in the jacks) and the Edit view.
+- **On the unit, day 2 with `HXtra_meters_4`** (md5 `faaceee1…`, 755ed63; `scratchpad/study/meters.py` reads every bar from
+  mirror frames):
+  - **Colours** [verified]: green, yellow, orange, red as meant; a clip turns the group's name red.
+  - **RTN** [verified]: with the Send cabled to the Return, RTN L follows SEND L pixel for pixel; RTN R stays empty (the cable
+    carries L only).
+  - **Levels by CC, measured on the meters** [verified, -30 dBFS tone]: +12 dB on Main L / A Left moves MAIN L 12 px, 0 dB
+    brings it back; both A rows at +12 dB give +18 dB (two equal sources); pairs of CCs, a 0 dBFS clip and a restore after it
+    all land. A Left -> Send L at 0 dB lifts SEND L as expected, and off drops it back.
+  - **SEND in the user's "Mix" preset**: path B is a fully wet delay, so SEND shows the onset and the repeats, not a steady
+    tone: that explains the overnight "onsets only".
+  - **Seen once, not reproduced: every level change stopped reaching the DSP.** After a clip test the page and MIDI kept
+    working (values shown), and the meters kept running, but the sound kept the +12/+12 levels through CCs, a page knob turn,
+    Output Mixer Off and On, and a preset reload, until a RAM reboot. Replaying the same steps after the reboot (CC pairs, a 5 s
+    0 dBFS tone with a mirror shot in the middle, the restore CCs) worked every time. [hypothesis] The M4's trim handle
+    (`um_level_now` uses the one path A's last send used) went stale, or the transport parameter stopped being forwarded.
+    Next time: read `um_level_now`'s handle and the last code over the editor channel before rebooting.
 - **Seen once**: one mirror frame on Global Settings had the Home screen's snapshot camera drawn over the strip's PHONES end;
   later frames were clean. [hypothesis] A paint outside the UI loop's paint, or the mirror catching a buffer mid-copy.
 

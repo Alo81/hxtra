@@ -254,7 +254,7 @@ meters after the fader (outputs as they leave the jacks), inputs at the jack.
     (`test_colours_are_the_lcd_pixel_order`); the fix is not yet seen on the unit.
   - **Release** [verified, mirror frames at about 11 a second]: after the tone stopped, MAIN fell from 49 px to 1 px in 3.6 s,
     13 dB a second as `DECAY` intends.
-  - Still not seen: an input meter (IN, RTN: needs a source in the jacks) and the Edit view.
+  - Still not seen then: an input meter and the Edit view (both seen with `HXtra_meters_4`, below).
 - **On the unit, day 2 with `HXtra_meters_4`** (md5 `faaceee1…`, 755ed63; `scratchpad/study/meters.py` reads every bar from
   mirror frames):
   - **Colours** [verified]: green, yellow, orange, red as meant; a clip turns the group's name red.
@@ -266,6 +266,10 @@ meters after the fader (outputs as they leave the jacks), inputs at the jack.
   - **IN** [verified]: a synth on the Input, a pulse every 2.65 s (90 bpm): IN L and R peak at about 28 px (-26 dBFS) and
     fall to 0 in about 2.3 s, before the next pulse; MAIN L follows at once, MAIN R about 0.4 s later and SEND (and RTN L
     through the cable) about 0.7 s later, the preset's delays. Every meter has now been seen working on the unit.
+  - **Edit view** [verified]: with FS6 = Meters (FS1 Hold), the strip draws over the block edit view's title row and
+    leaves the path diagram and parameters alone; it follows a tone live and falls at the usual rate; a parameter turn (L Fdbk
+    0 -> 4% -> 0) repaints the parameter with the strip still in place; off, the title, preset number and the 34/75 counter come
+    back whole.
   - **SEND in the user's "Mix" preset**: path B is a fully wet delay, so SEND shows the onset and the repeats, not a steady
     tone: that explains the overnight "onsets only".
   - **Seen once, not reproduced: every level change stopped reaching the DSP.** After a clip test the page and MIDI kept

@@ -66,6 +66,23 @@ cache and costs about 4 a pass.
 - **Data read per sample: internal.** Sequential DDR2 reads (2.9 a word) are fine for once-a-block tables; scattered reads (27) are
   not.
 
+## Where internal RAM goes [verified offline, 2026-11-30: Entry 2's LDR blocks and registry, `scratchpad/study/prim_usage.py` and `prim_rank.py`]
+
+| What | Words | Notes |
+| --- | --- | --- |
+| ISA code (tag 5), `0x8c100..0x8ee96` | 17,452 | 11,635 instructions; the primitives' process entries are 171 distinct routines, 7,335 instructions (11,002 words) |
+| VISA code in internal RAM (tag 3), short-word `0x13ac4a..0x183138` | 32,600 | 65,200 parcels in 23 blocks: compiled C (the link's send callback `0x173d12` is here, and 3 primitives' process code, among them the loopers' `0x182d07`, 801 parcels) |
+| internal data with initial values (tag 4) | 4,325 | zero-filled data and the heaps not counted |
+| VISA code in DDR2 (tag 10), `0x300000..0x30d06f` | 26,669 | already out of internal RAM: the control functions, and 88 registry primitives' process code that no model uses |
+
+- 194 of the 282 registry primitives run internal process code; 108 primitives no model uses, 20 of them with internal code
+  (about 519 instructions estimated).
+- Code that a single model alone uses: 1,845 instructions estimated over 25 models, the most the Looper's 801 parcels (about 400
+  words; the Looper Stereo and the app's looper harness share it), Industrial Fuzz 182 instructions, HX Room 179.
+- **Most of the internal code is the 32,600 words of compiled C**, not the primitives. How much of it runs every block (the
+  graph's executor, the primitives' C helpers, the link's interrupts) and how much only at boot, a preset load or a parameter
+  change is not known yet.
+
 ## Candidates, by words freed for the cost
 
 1. **NAM's cold code to DDR2** [hypothesis: not built; its loops are small, so they run from the cache]: 309 instructions (about 464 words) at the top of Block 3
@@ -89,7 +106,14 @@ cache and costs about 4 a pass.
    process code of the primitives the common models use, estimate each one's factor (straight instructions x 3.5 + loop bodies x
    3.5 once + passes x 1, against all at 1), move the cheapest-to-move ones that take the most internal words, and raise their
    models' Table 1 costs by that factor. This is where the big room is (stock code fills Blocks 0 and 1), at a known, small DSP cost.
-6. **Per-preset overlays** (copy only the primitives a preset uses into internal RAM at its load) [hypothesis]: the largest gain in
+6. **Cold compiled C to DDR2** [hypothesis: the largest gain]: of the 32,600 words of internal VISA code, the functions reached
+   only from boot, the preset load (building the graph, allocating heaps) and the control path can run from DDR2 at a load-time
+   cost only. The method: from `visa_dis.py`'s sweep (every call site and branch target is known, `tests/test_visa_dis.py`), build
+   the call graph; mark hot everything reachable from the block-processing entry (the graph executor that calls each primitive's
+   process code, and the interrupt handlers); the rest is cold. Moving a cold function needs its absolute call sites rewritten
+   (CJUMP targets) and its own absolute references fixed; PC-relative branches inside it move with it. If half is cold, that is
+   about 16,000 words, several times Block 3's free room.
+7. **Per-preset overlays** (copy only the primitives a preset uses into internal RAM at its load) [hypothesis]: the largest gain in
    principle, since stock code fills Blocks 0 and 1 for every model while a preset uses a handful. But stock code calls absolute
    addresses, so each primitive would need relocating, and the load path is not mapped. Not recommended now.
 
@@ -97,6 +121,7 @@ cache and costs about 4 a pass.
 
 - Build candidate 1 behind its own flag, check a model load's worst block with the DSP meter, and listen for a glitch at load.
 - Candidate 2 when the GR meter is next touched.
+- Candidate 6's call graph: find the block-processing entry and the interrupt vectors in Entry 2, then hot and cold sets.
 - Candidate 5's survey: the process code of the primitives the most-used models call, their sizes and loop shapes, ranked by
   internal words freed for DSP cost added.
 - If a stock model's code is ever moved, raise its Table 1 cost by its factor (1.2 for a short loop's code, up to 3.5..5.5 for

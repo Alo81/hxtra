@@ -24,6 +24,7 @@
 .equ IGNORED_KNOB, 9                @ a knob the turn handler ignores (it takes 0..3)
 .equ IGNORED_KEY, 3                 @ a key code the key handler ignores on a press
 .equ PAGE_LEFT, 7
+.equ OPEN_MARK, 0x80                @ in the section, from long_press.s: the Mixer, opened by its Mixer function
 .equ PAGE_RIGHT, 8
 .equ CHANGED, 0x28dceb31            @ (view, ID): the slot showing ID repainted; usb_monitor.s sends the level from here
 .equ PAGE_PAINT, 0x28dce855         @ (view): the section's page painted
@@ -308,19 +309,25 @@ mp_done:                            @ after either handler (event, view): the ev
 1:  bx lr
 
 .thumb_func
-mp_enter:                           @ before the Global Settings panel's first-show setup (-, -, view): left in the Mixer, it opens at Ins/Outs
-    ldrb r3, [r2, #SECTION]
+mp_enter:                           @ before the Global Settings panel's first-show setup (-, -, view): left in the Mixer, it opens at Ins/Outs;
+    ldrb r3, [r2, #SECTION]         @ opened by long press's Mixer (src/m4/long_press.s, OPEN_MARK), at the first drawn page
+    movs r1, #0
+    movs r0, #0
+    cmp r3, #MP_CAT | OPEN_MARK
+    itt eq
+    moveq r1, #MP_CAT
+    moveq r0, #MP_FIRST
+    beq 2f
     cmp r3, #MP_CAT
     bne 1f
-    push {r4, lr}
+2:  push {r4, lr}
     mov r4, r2
     movs r3, #0
-    strb r3, [r4, #SECTION]
-    strb r3, [r4, #PAGE]
-    adr.w r1, mp_data
-    strb r3, [r1, #D_SHOWN]
+    strb r1, [r4, #SECTION]
+    strb r0, [r4, #PAGE]
+    adr.w r0, mp_data
+    strb r3, [r0, #D_SHOWN]
     ldr r0, [r4]
-    movs r1, #0
     ldr r3, =SECTION_SET
     blx r3
     pop {r4, pc}

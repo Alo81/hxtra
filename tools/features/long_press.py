@@ -11,10 +11,11 @@ VIRTUAL_CC = 20                     # FS6..FS10 are MIDI CC 20..24 (undefined in
 # FS1..FS5 Hold default to FS6..FS10 (values 4..8): virtual settings read their default until first set.
 HOLDS = tuple(Setting(f'fs{n}', f'Function\nFS{n} Hold'.encode(), VALUES, default=n + 3) for n in (1, 2, 3, 4, 5))
 # FS3..FS5 Function's values with Tuner for TAP/Tunr, as a hold has no use for a tap; from Stomp on, value v is function v + 1 of the
-# stock dispatch 0x28dd14a0. Stomp, the default, toggles CC 20..24. GlobalEQ comes last, so stored values keep their meaning.
+# stock dispatch 0x28dd14a0. Stomp, the default, toggles CC 20..24. GlobalEQ and Mixer (Global Settings at the Mixer page,
+# tools/features/mixer_page.py; nothing in a build without it) come last, so stored values keep their meaning.
 FUNCTIONS = tuple(Setting(f'fs{n}_function', f'Function\nFS{n}'.encode(),
                           (b'Tuner', f'Stomp {n}'.encode(), b'Bank Up', b'Bank Dn', b'PresetUp', b'PresetDn', b'SnpshtUp', b'SnpshtDn',
-                           b'FS Mode>', b'<FS Mode', b'AllBypas', b'TogglEXP', b'GlobalEQ'), default=1) for n in (6, 7, 8, 9, 10))
+                           b'FS Mode>', b'<FS Mode', b'AllBypas', b'TogglEXP', b'GlobalEQ', b'Mixer'), default=1) for n in (6, 7, 8, 9, 10))
 SETTINGS = HOLDS + FUNCTIONS
 
 # The footswitch event handler (event, object): owned, as a held-back press means not running it for that event.
@@ -33,9 +34,14 @@ LABEL = 0x28dc63d0
 LABEL_CALLS = ((0x28dbb6c2, 'lp_label_redraw'), (0x28dbbce6, 'lp_label_refresh'))
 
 
+def mixer_inc(cat):
+    """lp_mixer.inc: the Mixer page's Global Settings category, 0 in a build without it."""
+    return f'.equ MIXER_CAT, {cat or 0}\n'
+
+
 def apply(p):
     hook = p.own_entry(HANDLER, HANDLER_STOCK, 'the footswitch event handler')
-    m = p.module('src/m4/long_press.s')
+    m = p.module('src/m4/long_press.s', inc={'lp_mixer.inc': mixer_inc(p.categories.get('mixer_page'))})
     p.expect(SWITCH, SWITCH_STOCK, 'the footswitch dispatch\'s switch on the function')
     p.expect(TOGGLE_EXP, TOGGLE_EXP_STOCK, 'the footswitch dispatch\'s TogglEXP')
     p.expect(MIDI_IN_FIRST, MIDI_IN_FIRST_STOCK, 'the MIDI In knob\'s first CC')

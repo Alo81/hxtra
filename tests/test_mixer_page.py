@@ -333,3 +333,9 @@ def test_the_firmware_hosts_the_mixer_in_one_section(m4emu):
     for fn, stock in ((mp.TURN, mp.TURN_STOCK), (mp.KEY, mp.KEY_STOCK), (mp.PAGE, mp.PAGE_STOCK), (mp.TOP, mp.TOP_STOCK),
                       (mp.LIST, mp.LIST_STOCK)):
         assert rd(fn, 4) != stock[:4], f'{fn:#x} hooked'
+
+
+def test_long_press_mixer_opens_at_the_first_drawn_page(page):
+    page.show(CAT | 0x80, 5)                # src/m4/long_press.s open_mixer's mark
+    page.m.call(MOD + page.sym['mp_enter'], 0, 1, VIEW)
+    assert page.page() == (CAT, mp.FIRST) and [tuple(c[:2]) for c in page.m.calls(SECTION_SET)] == [(TOP, CAT)]

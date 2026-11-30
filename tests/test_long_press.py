@@ -31,7 +31,8 @@ TONE_OF, TONE, GET_BYPASS, CONTROL = 0x28d92a98, 0x28490000, 0x28e04514, 0x28dde
 ON, OFF = 0x3f800000, 0
 GET_FUNCTIONS, FUNCTIONS_BASE = 0x28d9607c, 0x28128a70
 DISPATCH_EXIT = bytes.fromhex('04b0 70bd')      # add sp,#16; pop {r4,r5,r6,pc}: how the dispatch's cases return
-TUNER_FN, STOMP, BANK_UP, PRESET_UP, SNAPSHOT_DN, FS_MODE_UP, TOGGLE_EXP, GLOBAL_EQ = 0, 1, 2, 4, 7, 8, 11, 12     # FS6..FS10 Function values
+TUNER_FN, STOMP, BANK_UP, PRESET_UP, SNAPSHOT_DN, FS_MODE_UP, TOGGLE_EXP, GLOBAL_EQ, MIXER = 0, 1, 2, 4, 7, 8, 11, 12, 13  # FS6..FS10 Function values
+MIXER_CAT, GLOBAL_SETTINGS, GLOBAL_VIEW = 9, 0x2812957c, 3
 TAP_CORE = 0x28d9bfa8
 WIDGET_LOCK, WIDGET_UNLOCK, MEMSET, BLOCK_INFO = 0x28e24970, 0x28e24ae8, 0x28e24b78, 0x28e0fe94
 IS_LOOPER, IS_SHUFFLING_LOOPER = 0x28de778c, 0x28de779c
@@ -44,7 +45,7 @@ class Handler:
     """lp_event in unicorn: what reaches the stock handler, and the tuner requests."""
 
     def __init__(self, m4emu):
-        code, self.sym = m4emu.assemble('src/m4/long_press.s', MODS, IDS)
+        code, self.sym = m4emu.assemble('src/m4/long_press.s', MODS, IDS, inc={'lp_mixer.inc': long_press.mixer_inc(MIXER_CAT)})
         self.m = m4emu.M4(code, CODE)
         self.settings = {FS_MODE: 0, **{pid: 0 for pid in HOLD_IDS}}     # Off unless a test sets an action
         self.momentary, self.view, self.seen = set(), HOME_VIEW, []
@@ -206,7 +207,7 @@ def test_function_settings():
     for n, s in zip((6, 7, 8, 9, 10), long_press.FUNCTIONS):
         assert (s.key, s.label, s.default) == (f'fs{n}_function', f'Function\nFS{n}'.encode(), STOMP)
         assert s.values == (b'Tuner', f'Stomp {n}'.encode(), b'Bank Up', b'Bank Dn', b'PresetUp', b'PresetDn', b'SnpshtUp',
-                            b'SnpshtDn', b'FS Mode>', b'<FS Mode', b'AllBypas', b'TogglEXP', b'GlobalEQ')
+                            b'SnpshtDn', b'FS Mode>', b'<FS Mode', b'AllBypas', b'TogglEXP', b'GlobalEQ', b'Mixer')
         assert all(len(v) <= 8 for v in s.values)
     assert FUNCTION_IDS == [0xda, 0xdb, 0xdc, 0xdd, 0xde], 'a unit keeps a setting\'s value by ID: never move it once a build has used it'
 
@@ -481,7 +482,7 @@ def test_tuner_opens_the_tuner_as_a_tuner_hold_does(h):
 
 def test_a_stored_function_out_of_range_reads_stomp(h):
     h.hold_action(1, FS6)
-    h.virtual_function(6, GLOBAL_EQ + 1)
+    h.virtual_function(6, MIXER + 1)
     assert h.hold(12) == [('control', CONTROLLERS, 8, 20, ON)]
     assert h.cases == []
 
@@ -628,7 +629,7 @@ def test_off_and_other_ccs_keep_the_midi_in_label(h, cc):
 
 def test_each_label_entry_reads_its_callers_node(h, m4emu):
     """At the redraw's label call the MIDI In node is in r5; at the knob refresh's, in r4 (0 when MIDI In is Off)."""
-    code, _ = m4emu.assemble('src/m4/long_press.s', MODS, IDS)
+    code, _ = m4emu.assemble('src/m4/long_press.s', MODS, IDS, inc={'lp_mixer.inc': long_press.mixer_inc(MIXER_CAT)})
     at = lambda name: h.sym[name] & ~1
     assert code[at('lp_label_redraw'):at('lp_label_redraw') + 2] == MOV_R2_R5
     assert code[at('lp_label_refresh'):at('lp_label_refresh') + 2] == MOV_R2_R4
@@ -681,3 +682,24 @@ def test_without_the_flag_the_handler_stays_stock():
 def test_builds_alongside_the_tuner_bpm_and_dsp_meter():
     _, on = built({'HX_LONG_PRESS': '1', 'HX_BPM': '1', 'HX_DSP_METER': '1', 'HX_TUNER': '1'})
     assert on == ['tuner', 'bpm', 'dsp_meter', 'long_press', 'splash']
+
+
+def test_mixer_opens_global_settings_at_the_mixer_page(h):
+    """The Global Settings view's section marked for src/m4/mixer_page.s (the Mixer, opened here), then view 3 and panel 9."""
+    h.m.write(GLOBAL_SETTINGS, bytes(0x10))
+    h.hold_action(2, FS6 + 3)
+    h.virtual_function(9, MIXER)
+    assert h.run(*held(13)) == ([(13, RELEASE)], 0)
+    assert h.requests() == [('view', GLOBAL_VIEW), ('panel', 9)]
+    assert h.m.read(GLOBAL_SETTINGS + 0xa, 1)[0] == MIXER_CAT | 0x80
+    assert h.cases == [] and not h.m.calls(CONTROL)
+
+
+@pytest.mark.parametrize('view', [TUNER_VIEW, GLOBAL_VIEW])
+def test_mixer_stays_put_in_the_tuner_and_in_global_settings(h, view):
+    h.m.write(GLOBAL_SETTINGS, bytes(0x10))
+    h.view = view
+    h.hold_action(2, FS6 + 3)
+    h.virtual_function(9, MIXER)
+    h.run(*held(13))
+    assert h.requests() == [] and h.m.read(GLOBAL_SETTINGS + 0xa, 1)[0] == 0

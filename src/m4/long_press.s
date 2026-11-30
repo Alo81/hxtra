@@ -7,6 +7,7 @@
 .syntax unified
 .thumb
 .include "hxtra.inc"
+.include "lp_mixer.inc"            @ MIXER_CAT: the Mixer page's Global Settings category, 0 without it
 .equ PRESS, 1
 .equ RELEASE, 2
 .equ CLICK, 3                       @ a release before a hold, posted after the release
@@ -18,6 +19,11 @@
 .equ TUNER, 0                       @ FS6..FS10 Function's value in TAP/Tunr's place; the others are function value + 1
 .equ TOGGLE_EXP, 12                 @ the function that switches EXP 1/2, then toggles its blocks
 .equ GLOBAL_EQ, 12                  @ FS6..FS10 Function's value after TogglEXP, HXtra's own
+.equ MIXER, 13                      @ and after it: Global Settings at the Mixer page
+.equ GLOBAL_VIEW, 3                 @ gGlobalViewID, with panel 9 (the panel handle table 0x28e2505c)
+.equ GLOBAL_PANEL, 9
+.equ GLOBAL_SETTINGS, 0x2812957c     @ the Global Settings view its handlers take: its section at +0xa
+.equ OPEN_MARK, 0x80                @ in the section: the Mixer, opened here (src/m4/mixer_page.s mp_enter)
 .equ SWITCH, 0x28dd14e1             @ the dispatch 0x28dd14a0's tbh on the function - 1; tools/features/long_press.py's SWITCH
 .equ TOGGLE_EXP_BODY, 0x28dd17fd    @ its TogglEXP case past the press check; long_press.py's TOGGLE_EXP
 .equ PRESSED, 0x78                  @ the handler's object: footswitch k pressed at +0x78 + k
@@ -172,6 +178,8 @@ virtual_press:                      @ r0 virtual footswitch 0..4: its function, 
     beq vp_tuner
     cmp r0, #GLOBAL_EQ
     beq vp_global_eq
+    cmp r0, #MIXER
+    beq vp_mixer
     adds r0, #1
     add.w r10, r5, r7
     movs r1, #0
@@ -205,6 +213,9 @@ vp_toggle:
 vp_global_eq:
     bl open_global_eq
     b vp_out
+vp_mixer:
+    bl open_mixer
+    b vp_out
 vp_tuner:
     bl open_tuner
 vp_out:
@@ -219,6 +230,26 @@ open_global_eq:                     @ as Global Settings' Global EQ item does
     movs r0, #GLOBAL_EQ_VIEW
     movs r4, #GLOBAL_EQ_PANEL
     b request
+open_mixer:                         @ Global Settings at the Mixer page, from anywhere but the tuner and Global Settings itself
+    push {r4, lr}
+.if MIXER_CAT
+    movs r0, #TUNER_VIEW
+    ldr r3, =VIEW_IS
+    blx r3
+    cbnz r0, open_global_eq_out
+    movs r0, #GLOBAL_VIEW
+    ldr r3, =VIEW_IS
+    blx r3
+    cbnz r0, open_global_eq_out
+    ldr r3, =GLOBAL_SETTINGS
+    movs r0, #MIXER_CAT | OPEN_MARK
+    strb r0, [r3, #0xa]
+    movs r0, #GLOBAL_VIEW
+    movs r4, #GLOBAL_PANEL
+    b request
+.else
+    b open_global_eq_out
+.endif
 go_home:                            @ as the Home key does
     push {r4, lr}
     movs r0, #HOME_VIEW

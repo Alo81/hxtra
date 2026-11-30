@@ -30,8 +30,8 @@
 .equ FB_INDEX, 0x281f322c           @ the one the UI loop paints next
 .equ LCD_UPCURR, 0x4000802c         @ the address the LCD controller reads now: a buffer shown last stays on the panel until the
                                     @ next frame starts (UPBASE, 0x40008010, takes a new buffer only then)
-.equ CLOCK, 0x28da6459              @ () -> µs
-.equ SCAN_WAIT, 25000               @ µs at most to wait for the panel to leave a buffer: more than a frame
+.equ SLEEP, 0x28e24c59              @ (µs): the task sleeps, so others run
+.equ SCAN_WAIT, 25                  @ ms at most to wait for the panel to leave a buffer: more than a frame
 .equ REDRAW, 0x28db8509             @ (list B, list A): ask the UI loop for a paint
 .equ TAG, 0x4d
 .equ STALE, 512                     @ frames with no new count from the DSP: the meters read nothing
@@ -153,23 +153,21 @@ mm_restore:                         @ the strip's rows of the buffer about to be
 1:  pop {r4, pc}
 
 .thumb_func
-scan_wait:                          @ r0 a buffer (kept): returns once the panel is not reading it, or after SCAN_WAIT
-    push {r4-r6, lr}                @ (on the unit a third of the restores found it still on the panel: without this the
-    mov r4, r0                      @ strip's rows went back to the views' while the panel showed them, a flicker)
-    ldr r5, =CLOCK
-    blx r5
-    mov r6, r0
+scan_wait:                          @ r0 a buffer (kept): returns once the panel is not reading it, sleeping 1 ms at a time,
+    push {r4-r6, lr}                @ or after SCAN_WAIT sleeps (on the unit a third of the restores found it still on the
+    mov r4, r0                      @ panel: without this the strip's rows went back to the views' while the panel showed
+    movs r5, #SCAN_WAIT             @ them, a flicker)
+    ldr r6, =SLEEP
 1:  ldr r2, =LCD_UPCURR
     ldr r2, [r2]
     subs r2, r2, r4
     ldr r3, =FB_SIZE
     cmp r2, r3
     bhs 2f
-    blx r5
-    subs r0, r0, r6
-    ldr r3, =SCAN_WAIT
-    cmp r0, r3
-    blo 1b
+    mov.w r0, #1000
+    blx r6
+    subs r5, #1
+    bne 1b
 2:  mov r0, r4
     pop {r4-r6, pc}
 

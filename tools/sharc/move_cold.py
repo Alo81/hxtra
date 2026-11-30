@@ -213,7 +213,7 @@ def move_blocks(asm_text, syms):
     new = syms['MS_NEW']
     words = copy_words(img, new, span)
     out = block3.ddr2_ldr(new, words) if new % 2 == 0 else block3.ddr2_ldr(new - 1, [0] + words)   # 0: MS_PAD's NOP
-    trap = _abs_word(f'CALL {syms["ms_trap"]:#x};')
+    trap = _abs_word(f'CALL {syms["MS_TRAP"]:#x};')
     import patch_amp as pa
     out += pa.pack_init_l48(span[0], [trap] * (span[1] - span[0] + 1))
     sw = {}

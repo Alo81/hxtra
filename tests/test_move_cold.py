@@ -33,7 +33,7 @@ def test_the_copy_reads_as_the_run_moved():
 
 @pytest.mark.firmware
 def test_move_blocks_reaim_every_site_and_trap_the_old_run():
-    syms = {'MS_NEW': 0x21a95a, 'ms_trap': 0x219000, **{f'MS_C{k}': 0x219100 + 2 * k for k in range(5)}}
+    syms = {'MS_NEW': 0x21a95a, 'MS_TRAP': 0x219000, **{f'MS_C{k}': 0x219100 + 2 * k for k in range(5)}}
     ldr = mc.move_blocks(mc.asm(img()), syms)        # asserts each re-aimed site's text
     i, tags = 0, []
     while i < len(ldr):

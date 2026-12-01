@@ -115,15 +115,20 @@ The user's design (2026-11-30): hold a level's knob and send a CC; the assignmen
   and the lookup still gets each move, so the pedal keeps whatever the preset assigns it (unlike a learned CC, which only drives
   its level). With the byte `0x281281e8` set the listener takes another branch, `0x28ddf6dc`, and never reaches
   `um_exp` [hypothesis: that byte is Controller Assign's own learn mode]. Forget is the same ACTION + knob press.
-- **Every HXtra setting in Global Settings** (7e48932) [verified offline: emulated, `tests/test_virtual_settings.py`,
-  `tests/test_usb_monitor.py`; built as `HXtra_glearn_1.hxf` (md5 `2c0e05b9…`), not run on the unit yet]: a knob held down on
+- **Every HXtra setting in Global Settings** (7e48932, 9aa2188) [verified on unit, 2026-12-01, `HXtra_glearn_2.hxf` (md5
+  `e6481869…`, 9aa2188), RAM runs writing file 7's sectors only: Knob 3 held on Ins/Outs' Path A Out and CC 21 sent bound it;
+  after a reboot, with nothing held, CC 21 = 127, 50 and 0 showed Main+Snd, Send/USB and Main L/R at once; ACTION + Knob 3 then
+  let it go (CC 21 = 127 left Main L/R)]: a knob held down on
   any virtual setting in a stock-drawn section (Path A Out, Tap LED Color, the Input Mixer's levels and On, the long-press
   functions, Poly Idle, ...) arms Learn the same way: `virt_click` puts its ID in `virt_held`; ACTION held and the knob pressed
   lets its controllers go and does nothing else. Stock settings are not learnable. A learned level keeps its one-code path; any
   other setting goes through `virt_pos`, round(position × its max) (an Off/On: CC 64 and up is On), and when that changed,
   through `CHANGED` with a view no section matches (`ml_view`, +0xa = 0xff): the stock repaint returns at once and the features
   chained after it (`um_changed` for Path A Out and Output Mixer, `tap_changed`) hear it as a turn. Global Settings is repainted
-  when it is showing. `usb_monitor.py` fills the engine's `virt_forget` at build time (`Patch.cave_put`); builds without Learn
+  when it is showing: `um_page` keeps the panel each page paint passes, and while Global Settings shows `ml_apply` hands
+  `CHANGED` that panel instead, so the stock repaints the slot. `HXtra_glearn_1` (7e48932) changed the setting but left the old
+  value on screen: the dummy view skips the slot's widget update, and the full redraw alone does not refresh a stock section's
+  value text (9aa2188 fixed it). `usb_monitor.py` fills the engine's `virt_forget` at build time (`Patch.cave_put`); builds without Learn
   assemble the engine as before (`VIRT_LEARN` 0; the pinned `test_sidechain_build` md5 holds).
 - **Storage:** HXtra's store (Globals file 7, `tools/features/hxtra_store.py`), record tag 2: 130 bytes, one a source (CC
   0..127, then EXP 1 and EXP 2); each the learned setting's ID − 0xcb (0: none; the virtual IDs 0xcc..0x17d fit a byte). Before

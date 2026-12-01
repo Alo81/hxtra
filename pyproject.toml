@@ -6,4 +6,5 @@ markers = [
     "slow: runs the kernel in the SHARC simulator (~20 s)",
     "firmware: needs the stock HX Stomp 3.80.0 .hxf (set HX_STOMP_HXF)",
     "nam: upstream NAM A2 Lite tests, skipped unless -m names nam (pytest -m nam)",
+    "heavy: 2 s or more (tests/heavy.txt): skip in working runs with -m \"not heavy\", run in the full suite",
 ]

@@ -47,6 +47,11 @@ def info(path):
             extra = f" -> {len(dec):#x} bytes, md5={hashlib.md5(dec).hexdigest()}"
         print(f"  {cid.decode()} @{pos:#x} size={sz:#x}{extra}")
 
+def payload_md5(path):
+    """The MD5 of the L6IA payload inside an .hxf: the same whatever zlib level packed it."""
+    data = [b for c, p, s, b in _chunks(open(path, 'rb').read()) if c == b'data'][0]
+    return hashlib.md5(zlib.decompress(data)).hexdigest()
+
 def unpack(path, out):
     raw = open(path, 'rb').read()
     data = [b for c, p, s, b in _chunks(raw) if c == b'data'][0]
@@ -56,7 +61,7 @@ def unpack(path, out):
 
 def pack(l6ia_path, out_path, donor=None):
     payload = open(l6ia_path, 'rb').read()
-    comp = zlib.compress(payload, 9)
+    comp = zlib.compress(payload, int(os.environ.get('HX_ZLEVEL', '9')))   # 0 (stored) for fast dev and test builds
     md5 = hashlib.md5(payload).digest()
     # Reuse donor's HEAD/dinf metadata, patching size + md5 + dinf offsets if L6IA length changed; else synthesize.
     if donor:

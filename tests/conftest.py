@@ -1,9 +1,17 @@
-import json
 import os
+
+# Before numpy loads: OpenBLAS reserves buffers per CPU thread, ~755 MB of commit per process on a 24-thread PC, so a
+# 12-worker run held ~9 GB before a test ran. The tests do no multithreaded linear algebra. (1 thread: ~18 MB.)
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
+import json
 import re
 from pathlib import Path
 
 import pytest
+
+# Builds in tests pack their .hxf stored (zlib level 0): 9 s less each; the pins compare payload MD5s (hxf.payload_md5).
+os.environ.setdefault("HX_ZLEVEL", "0")
 
 import nam_lite
 
@@ -59,8 +67,18 @@ def pytest_configure(config):
         os.environ["HX_BUILD_DIR"] = str(Path(__file__).resolve().parent.parent / "build" / f"xdist-{worker}")
 
 
+HEAVY = Path(__file__).with_name("heavy.txt")
+
+
+@pytest.hookimpl(tryfirst=True)     # before -m deselects, so -m "not heavy" sees the marks
 def pytest_collection_modifyitems(config, items):
-    """Upstream NAM A2 Lite tests (marked nam) are skipped unless the -m expression names nam, e.g. pytest -m nam."""
+    """Tests listed in tests/heavy.txt (2 s or more each: whole builds, long emulations) get the heavy mark: a working run
+    skips them with -m "not heavy" (~1/4 of the suite's time), the full suite before a push runs them. Upstream NAM A2
+    Lite tests (marked nam) are skipped unless the -m expression names nam, e.g. pytest -m nam."""
+    heavy = {s.strip() for s in HEAVY.read_text(encoding="utf-8").splitlines() if s.strip() and not s.startswith("#")}
+    for item in items:
+        if item.nodeid.split("[")[0] in heavy:
+            item.add_marker(pytest.mark.heavy)
     if re.search(r"\bnam\b", config.getoption("markexpr") or ""):
         return
     skip = pytest.mark.skip(reason="upstream NAM test: run with -m nam")

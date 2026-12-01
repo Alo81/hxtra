@@ -1,7 +1,7 @@
 """The whole build from the stock HX Stomp 3.80.0 .hxf (not in the repo: point HX_STOMP_HXF
 at your copy). The build is deterministic, so the output's
-MD5 is pinned: a change to any byte of the firmware fails here until BUILT_MD5
-is updated on purpose."""
+MD5 is pinned: a change to any byte of the firmware fails here until BUILT_MD5 is updated on purpose. It builds
+at zlib level 9 (other tests pack stored, HX_ZLEVEL=0), as the web page does: its BUILT_MD5 is this one."""
 import hashlib
 import os
 import subprocess
@@ -27,7 +27,7 @@ def test_build(tmp_path, env):
         pytest.skip(f"{env} is not set")
     out = tmp_path / "out.hxf"
     r = subprocess.run([sys.executable, str(ROOT / "build.py"), stock, "-o", str(out), "--no-check"],
-                       capture_output=True, text=True, cwd=ROOT)
+                       capture_output=True, text=True, cwd=ROOT, env=os.environ | {"HX_ZLEVEL": "9"})
     assert r.returncode == 0, r.stdout + r.stderr
     assert "ALL OK" in r.stdout
     assert hashlib.md5(out.read_bytes()).hexdigest() == BUILT_MD5[env]

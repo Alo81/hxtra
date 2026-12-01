@@ -517,8 +517,8 @@ def test_comp_patch_refuses_a_second_run(comp_patched):
 # ---- the whole GR build, pinned as tests/test_firmware.py pins the default one
 
 GR_BUILT_MD5 = {
-    'HX_GR': 'b0e791768f985381158133576d65b91e',
-    'HX_GR HX_CLICK': '03962bd18a634270f0d44c678e0d918d',    # patch_click.py adds a model, which would drop knobs written before it
+    'HX_GR': '242edfdc122396e6629249cf759ed0e7',
+    'HX_GR HX_CLICK': '5145abca6280809037f8db3bea8517d8',    # patch_click.py adds a model, which would drop knobs written before it
 }
 
 
@@ -539,7 +539,8 @@ def test_gr_build(tmp_path, flags):
     shown = 'gr, metronome, splash; Entry 7; Entry 8' if 'HX_CLICK' in flags else 'gr, splash; Entry 8'     # the Metronome's off icon; the boot picture
     assert 'ALL OK' in r.stdout and f'Entry 0: features {shown}\n' in r.stdout
     assert r.stdout.count(': Mtr Position, Mtr Direction, Mtr Size on slots') == len(pc.COMP_MODELS)
-    assert hashlib.md5(out.read_bytes()).hexdigest() == GR_BUILT_MD5[flags]
+    import hxf
+    assert hxf.payload_md5(str(out)) == GR_BUILT_MD5[flags]     # the payload's: the same at any HX_ZLEVEL
     assert len(pa.get_entry_swapped(pa.load_l6ia_from_any(str(out))[0], 3)) <= DEFAULT_E3
 
 

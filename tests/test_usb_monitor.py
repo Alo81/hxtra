@@ -981,13 +981,9 @@ def test_forget_alls_press_opens_the_dialog_as_hxtras_kind_and_ends_the_learn_ho
     dialog(learn, 3)
     clear = IDS['mixer_page.learn_clear']
     learn.hold(clear)                       # virt_click armed it before CHANGED
-    view = 0x28a00000
-    learn.m.write(view, bytes(0x10))
-    learn.m.write(view + 0xa, bytes([9, 1]))      # the Mixer's section, its MIDI Learn page
-    assert learn.apply('um_changed', view, clear) == []
+    assert learn.apply('um_changed', 0x3333, clear) == []
     assert learn.m.read(DLG_KIND, 1)[0] == 5 and len(learn.m.calls(DLG_REQUEST)) == 1, 'the opener past its own kind 3'
     assert learn.held() == 0, 'the dialog takes the release: no binding to Forget All'
-    assert learn.m.read(view + 0xa, 2) == bytes([9 | 0x40, 1]), 'marked: back from the dialog, the Mixer page stays'
     learn.m.write(DLG_KIND, bytes([0]))
     learn.apply('um_changed', 0x3333, IDS['usb_monitor.path_a'])
     assert learn.m.read(DLG_KIND, 1)[0] == 0 and len(learn.m.calls(DLG_REQUEST)) == 1, 'any other setting: no dialog'

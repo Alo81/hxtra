@@ -375,7 +375,7 @@ def patch_dsp(l6ia_bytes, log=print):
     for prim, orig in WRAPS:
         ldr += pa.wrap_primitive(e2, f'{prim:#x}:{orig:#x}', syms[f'ENTRY_{prim:X}'],
                                  (syms[f'ORIG_CTRL_{prim:X}'], syms[f'CTRL_{prim:X}']))
-    new, _, _ = pa.l6ia.rebuild_archive(l6ia_bytes, {2: pa.l6ia.swap32(pa.inject_sharc_ldr_blocks(e2, ldr))})
+    new, _, _ = pa.l6ia.rebuild_archive(l6ia_bytes, {2: pa.l6ia.swap32(block3.inject(e2, ldr))})
     return new
 
 

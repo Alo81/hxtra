@@ -187,6 +187,29 @@ def ddr2_ldr(addr, words):
     return pa.pack_init_l32(addr * 3 // 2, pa.pack_init_l48(0, words)[3:])
 
 
+def inject(e2, ldr_words):
+    """patch_amp.inject_sharc_ldr_blocks(e2, ldr_words), but the tag-5 blocks inside B0 are written into the stock block that
+    loads B0 (patch_coldmove.write_in_place): HX_COLD_MOVE left that block's words dead, so a feature's code there costs Entry 2
+    nothing. Refused unless the move is in e2."""
+    import struct
+    import patch_amp as pa
+    rest, pm, i = [], {}, 0
+    while i < len(ldr_words):
+        tag, cnt, addr = ldr_words[i:i + 3]
+        n = {5: ((cnt + 1) & ~1) * 3 // 2, 4: cnt, 3: (cnt + 1) // 2, 6: cnt * 2, 10: cnt, 9: cnt}.get(tag, 0)
+        if tag == 5 and B0[0] <= addr and addr + cnt <= B0[1]:
+            b = struct.pack('<%dI' % n, *ldr_words[i + 3:i + 3 + n])
+            pm.update((addr + k, int.from_bytes(b[6 * k:6 * k + 6], 'little')) for k in range(cnt))
+        else:
+            rest += ldr_words[i:i + 3 + n]
+        i += 3 + n
+    if pm:
+        if not patch_coldmove.applied(e2):
+            raise SystemExit(f'code for {min(pm):#x}..{max(pm):#x} (B0) in an image without the {COLD} move')
+        e2 = patch_coldmove.write_in_place(e2, pm=pm)
+    return pa.inject_sharc_ldr_blocks(e2, rest)
+
+
 def in_ddr2(sec):
     """Whether an assembled section is code for DDR2."""
     return sec.kind == 'pm' and DDR2_ISA[0] <= sec.addr < DDR2_ISA[1]

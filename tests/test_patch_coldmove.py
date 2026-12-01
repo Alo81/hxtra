@@ -124,3 +124,29 @@ def test_write_in_place_refuses_an_address_no_block_loads():
     raw = e2(moved()[0])
     with pytest.raises(SystemExit, match='no stock data block'):
         pc.write_in_place(raw, sw={0x7fffff: 0})
+
+
+@pytest.mark.firmware
+def test_applied_tells_a_moved_image_from_stock():
+    data, out, _ = moved()
+    assert not pc.applied(e2(data), stock()) and pc.applied(e2(out), stock())
+
+
+@pytest.mark.firmware
+def test_inject_writes_block_0_code_in_place_and_the_rest_as_new_blocks():
+    import patch_amp as pa
+    _, out, _ = moved()
+    code = [0x0f7100000001 + k for k in range(289)]
+    other = pa.pack_init_l32(0xe7c05, [1, 2, 3])
+    raw = block3.inject(e2(out), pa.pack_init_l48(0x8c462, code) + other)
+    assert len(raw) - len(e2(out)) == len(other) * 4                      # the code cost nothing
+    img = vd.parse_entry2(raw)
+    assert [img.pm[0x8c462 + k] for k in range(289)] == code and img.pm[0x8c462 + 289] == 0     # pack_init_l48's pad NOP
+    assert img.pm[0x8c462 + 290] == stock().pm[0x8c462 + 290] and [img.dm[0xe7c05 + k] for k in range(3)] == [1, 2, 3]
+
+
+@pytest.mark.firmware
+def test_inject_refuses_block_0_code_without_the_move():
+    import patch_amp as pa
+    with pytest.raises(SystemExit, match='without the HX_COLD_MOVE move'):
+        block3.inject(e2(moved()[0]), pa.pack_init_l48(0x8c462, [0, 0]))

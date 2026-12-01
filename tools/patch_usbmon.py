@@ -262,7 +262,7 @@ def patch_dsp(l6ia_bytes, log=print):
         ldr += move_cold.move_blocks(_bench_text(), syms)
         log('[+] Entry 2: move_cold moved ' + _bench_text().split('//@@MOVE ')[1].split()[0] + f" to DDR2 {syms['MS_NEW']:#x}")
     log(f"[+] Entry 2: the mode word is DM {syms['USB_MODE']:#x}")
-    new, _, _ = pa.l6ia.rebuild_archive(l6ia_bytes, {2: pa.l6ia.swap32(pa.inject_sharc_ldr_blocks(e2, ldr))})
+    new, _, _ = pa.l6ia.rebuild_archive(l6ia_bytes, {2: pa.l6ia.swap32(block3.inject(e2, ldr))})
     return new
 
 

@@ -82,7 +82,7 @@ def patch_dsp(l6ia_bytes, log=print):
         where = 'DDR2 ISA' if block3.in_ddr2(sec) else sec.kind.upper()
         log(f"[+] Entry 2: gate {len(sec.words)} {'instructions' if sec.kind == 'pm' else 'words'} @ {where} {sec.addr:#x}")
     ldr += pa.wrap_primitive(e2, f'{READER:#x}:{ORIG:#x}', syms['ENTRY_2618'], (ORIG_CTRL, syms['CTRL_2618']))
-    new, _, _ = pa.l6ia.rebuild_archive(l6ia_bytes, {2: pa.l6ia.swap32(pa.inject_sharc_ldr_blocks(e2, ldr))})
+    new, _, _ = pa.l6ia.rebuild_archive(l6ia_bytes, {2: pa.l6ia.swap32(block3.inject(e2, ldr))})
     return new
 
 

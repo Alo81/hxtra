@@ -158,6 +158,16 @@ def write_in_place(e2_raw, sw=None, pm=None):
     return struct.pack('<%dI' % len(w), *w) + e2_raw[len(w) * 4:]
 
 
+def applied(e2_raw, stock=None):
+    """Whether Entry 2 (raw payload) has the move: its first site aimed at the copy."""
+    import block3
+    import visa_dis as vd
+    stock = stock or vd.load()
+    a, t = min(sites(stock).items())
+    want = vd.decode(stock.sw, a).text.replace(f'{t:#x}', f'{block3.COLD_DDR2 + t - SPAN[0]:#x}')
+    return vd.decode(vd.parse_entry2(e2_raw).sw, a).text == want
+
+
 def patch_coldmove(l6ia_bytes, stock=None, log=print):
     """Entry 2 with the run copied to DDR2 and its sites aimed at the copy."""
     import visa_dis as vd        # here, not at the top: block3 (and the web build) import this module for FLAG and SPAN

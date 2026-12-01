@@ -3,13 +3,22 @@
 Importing it skips the importing test file when unicorn is missing; take the m4emu fixture (tests/conftest.py) instead, so a file's
 other tests still run. Only code a test placed runs: the module, load()ed code and stubs. Anything else fails the call, so a call to
 a function nobody stubbed fails instead of sliding through zeroed memory into the next stub."""
+import faulthandler
 import os
 import struct
+import sys
 import tempfile
 
 import pytest
 
 unicorn = pytest.importorskip('unicorn', reason='no unicorn (pip install unicorn)')
+
+if sys.platform == 'win32':
+    # unicorn takes access violations on purpose (a write into each fresh page, which its own handler serves). On Windows
+    # faulthandler (on in every pytest run) dumps every thread's Python traceback at each one, handled or not, without the GIL;
+    # in an xdist worker the execnet thread runs Python meanwhile, and the dump crashed a worker now and then: about every
+    # second run of the emulator tests with -n 8, a different test each time; none in 7 runs with it off (2026-12-01).
+    faulthandler.disable()
 from unicorn import arm_const as A  # noqa: E402
 
 import m4asm  # noqa: E402

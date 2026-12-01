@@ -8,7 +8,8 @@
 .thumb
 .include "hxtra.inc"
 .include "io_mix.inc"                @ IO_MIX: 1 with the Output Mixer (tools/features/io_mixer.py); LEARN: 1 with MIDI Learn, which
-                                    @ keeps its CCs in HXtra's store (HS_GET, HS_PUT, HS_DATA: src/m4/hxtra_store.s)
+                                    @ keeps its CCs in HXtra's store (HS_GET, HS_PUT, HS_DATA: src/m4/hxtra_store.s) and takes the
+                                    @ virtual settings' VIRT_HELD and VIRT_POS (src/m4/virtual_settings.s)
 .equ ENGINE, 0x28d92a99             @ () -> the engine the UI's block calls take
 .equ SET_OUTPUT, 0x28e03c69         @ (engine, grid position, value): an Output block's destination, as when Path B's merge moves
 .equ PARAM_FIND, 0x28df35a1         @ (ctx, instance, name's Entry 3 string, &handle): an app parameter's handle, < 0 when it has none
@@ -330,8 +331,12 @@ um_midi:                            @ owns MIDI receive's call at 0x28d9b91a of 
 .if LEARN
     mov r0, r4
     bl ml_cc
-    subs r6, r0, #1
-    bge um_midi_level
+    cbz r0, 1f
+    mov r1, r5
+    bl ml_apply
+    add sp, #16
+    pop {r4-r6, pc}
+1:
 .endif
     movs r0, #SETTING_OUTPUT_MIXER_CC
     movs r1, #SETTING_OUTPUT_MIXER_CC_MAX
@@ -397,14 +402,18 @@ um_cc_level:                        @ r6 a level's index in the window's order, 
 HXTRA_SETTING_SET
 
 .if LEARN
-@ MIDI Learn: a level's knob held down on the Mixer page (src/m4/mixer_page.s puts its ID in ml_held from the press to the release)
-@ binds the next CC to that level, in the window's order; a level keeps one learned CC, and a learned CC wins over the window.
-@ ACTION held and the level's knob pressed lets its CC go (ml_forget), as the stock Edit view takes a parameter's controller off.
-@ The bindings are HXtra's store's record ML_TAG: a byte a CC 0..127, the level's index + 1, 0 for none. Stock MIDI receive keeps
-@ CC 0..3, 32 and 49..81 for itself, so those never come here. EXP 1 and 2 are learned the same way (um_exp), as CCs 128 and 129.
+@ MIDI Learn: a knob held down on an HXtra setting, a level on the Mixer page (src/m4/mixer_page.s) or any of the virtual settings
+@ in a Global Settings section (src/m4/virtual_settings.s virt_click), puts its ID in VIRT_HELD from the press to the release, and
+@ the next controller binds to it; a setting keeps one controller, and a learned CC wins over the Mixer's window. ACTION held and
+@ the knob pressed lets the setting's controllers go (ml_forget), as the stock Edit view takes a parameter's controller off.
+@ The bindings are HXtra's store's record ML_TAG: a byte a source (CC 0..127, EXP 1 and 2), the setting's ID - ML_BASE, 0 for none.
+@ A controller's position sets a level as the Mixer's window does (one code to the DSP), any other setting to round(position * its
+@ max) (VIRT_POS), heard by what hooks CHANGED. Stock MIDI receive keeps CC 0..3, 32 and 49..81 for itself, so those never come here.
 .equ ML_TAG, 2
 .equ ML_EXP, 128                    @ EXP 1's place in the table, EXP 2's next
 .equ ML_CCS, 130
+.equ ML_BASE, 0xcb                  @ below the first virtual ID, 0xcc
+.equ CHANGED_ALL, 0x28dceb31        @ (view, ID): Global Settings' slot repaint after a change, and what is chained after it
 
 .thumb_func
 um_exp:                             @ owns the EXP listener's tail call at 0x28d947fe of CONTROLLERS_CC(table, 1 or 2, -, position 0..1
@@ -412,15 +421,15 @@ um_exp:                             @ owns the EXP listener's tail call at 0x28d
     mov r5, r3                      @ pedal keeps what the preset assigns it
     adds r0, r1, #ML_EXP - 1
     bl ml_cc
-    subs r6, r0, #1
-    it ge
-    blge um_cc_level
-    pop {r0-r6, lr}
+    cbz r0, 1f
+    mov r1, r5
+    bl ml_apply
+1:  pop {r0-r6, lr}
     ldr.w r12, =CONTROLLERS_CC
     bx r12
 .equ F_LOADED, 1
 
-ml_cc:                              @ r0 a CC -> r0 its learned level's index + 1, or 0; a level held on the Mixer page binds it first
+ml_cc:                              @ r0 a source (CC 0..127, EXP 1/2 at ML_EXP) -> r0 the ID learned to it, or 0; a setting held binds it first
     push {r4-r6, lr}
     mov r4, r0
     cmp r4, #ML_CCS
@@ -428,30 +437,61 @@ ml_cc:                              @ r0 a CC -> r0 its learned level's index + 
     bl ml_load
     cbz r0, ml_none
     mov r5, r0
-    ldrh r0, [r5]
+    ldr r6, =VIRT_HELD
+    ldrh r0, [r6]
     cbz r0, 1f
     movs r1, #0                     @ one binding a press
-    strh r1, [r5]
-    bl ml_index
-    cbz r0, 1f
-    mov r6, r0
-    bl ml_drop                      @ the level's earlier CC let go
-    add r1, r5, #4
-    strb r6, [r1, r4]
+    strh r1, [r6]
+    subs r6, r0, #ML_BASE
+    ble 1f
+    cmp r6, #255
+    bhi 1f
+    mov r0, r6
+    bl ml_drop                      @ the setting's earlier controller let go
+    strb r6, [r5, r4]
     bl ml_put
-1:  add r1, r5, #4
-    ldrb r0, [r1, r4]
-    pop {r4-r6, pc}
+1:  ldrb r0, [r5, r4]
+    cbz r0, 2f
+    adds r0, #ML_BASE
+2:  pop {r4-r6, pc}
 ml_none:
     movs r0, #0
     pop {r4-r6, pc}
 
-.thumb_func
-ml_forget:                          @ r0 a level's ID: its learned CC let go (ACTION held and its knob pressed, src/m4/mixer_page.s)
-    push {r4, lr}
-    bl ml_index
-    cbz r0, 1f
+ml_apply:                           @ r0 a learned setting's ID, r1 its controller's position 0..1 (a float's bits): set, as a turn
+    push {r4-r6, lr}
     mov r4, r0
+    mov r5, r1
+    bl ml_index
+    subs r6, r0, #1
+    blt 1f
+    bl um_cc_level                  @ a level: one code to the DSP, as the Mixer's window
+    pop {r4-r6, pc}
+1:  mov r0, r4
+    mov r1, r5
+    ldr r3, =VIRT_POS
+    blx r3
+    cmp r0, #1
+    bne 2f
+    adr.w r0, ml_view
+    mov r1, r4
+    ldr r3, =CHANGED_ALL
+    blx r3
+    movs r0, #3                     @ Global Settings showing: repainted, as um_cc_level does
+    ldr r3, =UM_IS_CURRENT
+    blx r3
+    cbz r0, 2f
+    movs r0, #0
+    movs r1, #1
+    ldr r3, =UM_REDRAW
+    blx r3
+2:  pop {r4-r6, pc}
+
+.thumb_func
+ml_forget:                          @ r0 a setting's ID: its learned controllers let go (ACTION held and its knob pressed)
+    push {r4, lr}
+    subs r4, r0, #ML_BASE
+    ble 1f
     bl ml_load
     cbz r0, 1f
     mov r0, r4
@@ -459,29 +499,29 @@ ml_forget:                          @ r0 a level's ID: its learned CC let go (AC
     bl ml_put
 1:  pop {r4, pc}
 
-ml_load:                            @ -> r0 ml_held, its table read from the store once the store has loaded; 0 before that
+ml_load:                            @ -> r0 the table, read from the store once the store has loaded; 0 before that
     push {r4, lr}
-    adr.w r4, ml_held
-    ldrb r0, [r4, #2]
+    adr.w r4, ml_table
+    ldrb r0, [r4, #-1]
     cbnz r0, 1f
     ldr r1, =HS_DATA
     ldr r1, [r1]
     tst r1, #F_LOADED
     beq 2f
     movs r0, #ML_TAG
-    add r1, r4, #4
+    mov r1, r4
     movs r2, #ML_CCS
     ldr r12, =HS_GET
     blx r12
     movs r0, #1
-    strb r0, [r4, #2]
+    strb r0, [r4, #-1]
 1:  mov r0, r4
     pop {r4, pc}
 2:  movs r0, #0
     pop {r4, pc}
 
-ml_drop:                            @ r0 a level's index + 1: every CC learned to it let go
-    adr.w r1, ml_held + 4
+ml_drop:                            @ r0 a table byte: every source learned to it let go
+    adr.w r1, ml_table
     movs r2, #0
     movs r12, #0
 1:  ldrb r3, [r1, r2]
@@ -494,7 +534,7 @@ ml_drop:                            @ r0 a level's index + 1: every CC learned t
     bx lr
 
 ml_put:                             @ the table into the store (written after the next settings save job, when it changed)
-    adr.w r1, ml_held + 4
+    adr.w r1, ml_table
     movs r0, #ML_TAG
     movs r2, #ML_CCS
     ldr r12, =HS_PUT
@@ -520,9 +560,12 @@ ml_index:                           @ r0 a setting ID -> r0 its index in the win
 
 .ltorg
 .p2align 2
-ml_held:                            @ +0 the held level's ID (0: none), +2 the table loaded, +4 the table
-    .hword 0
-    .byte 0, 0
+ml_view:                            @ a view no Global Settings section matches (+0xa): CHANGED repaints nothing, and what is chained
+    .byte 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff      @ after it hears the change
+    .byte 0, 0, 0
+ml_loaded:                          @ 1 once the table has been read from the store
+    .byte 0
+ml_table:
     .space ML_CCS
 .endif
 

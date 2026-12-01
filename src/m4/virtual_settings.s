@@ -7,6 +7,9 @@
 @ A field of container STORE_CID (setting_ids.STORE) is a byte of HXtra's own store (src/m4/hxtra_store.s), tag VIRT_TAG's record,
 @ instead: a byte the record lacks or holds as 0xff reads the field's old place (VIRT_MOVED) or its default, and a store writes
 @ every STORE field's value into the record, so the first one after a move copies the old places.
+@ MIDI Learn (src/m4/usb_monitor.s ml_cc), built with VIRT_LEARN, once tools/features/usb_monitor.py fills virt_forget: a knob held down on an HXtra
+@ setting puts its ID in virt_held until a release (src/m4/mixer_page.s clears it), and the next controller binds to it; ACTION held
+@ and the knob pressed lets the setting's controllers go instead. virt_pos sets a setting from a controller's position.
 .syntax unified
 .thumb
 .include "virtual.inc"
@@ -27,6 +30,7 @@
 .equ CLICK_STUB, 0x28dcee7b         @ the stock click's generic case: the same registers, r4 the view
 .equ CLICK_DONE, 0x28dceeab         @ after its reset to default: repaints the page
 .equ INT, 2
+.equ ACTION_HELD, 0x45              @ the Global Settings view's ACTION pressed (its release opens the action panel)
 .equ ENTRY, 8                       @ a table entry: ID (2 bytes), container, first bit, bits, max, default, label index
 
 .thumb_func
@@ -192,6 +196,24 @@ virt_click:                         @ the HXtra click, from its cave: r0 view, r
     bl find
     cbz r0, 1f
     mov r6, r0
+.if VIRT_LEARN
+    adr.w r3, virt_forget           @ MIDI Learn: the press arms it, or with ACTION held lets the setting's controllers go
+    ldr r3, [r3]
+    cbz r3, 3f
+    ldr r2, [sp, #16]               @ the view
+    ldrb r1, [r2, #ACTION_HELD]
+    cbz r1, 4f
+    movs r1, #0                     @ and nothing else: no reset, and ACTION's release opens no action panel
+    strb r1, [r2, #ACTION_HELD]
+    ldrh r0, [r6]
+    blx r3
+    b 5f
+4:  ldrh r0, [r6]
+    adr.w r1, virt_held
+    strh r0, [r1]
+    mov r0, r6
+3:
+.endif
     bl value
     ldrb r1, [r6, #6]               @ back to the default; or, already there, where a press goes (VIRT_PRESS), when it has one
     cmp r0, r1
@@ -204,7 +226,7 @@ virt_click:                         @ the HXtra click, from its cave: r0 view, r
     ldrh r1, [r6]                   @ um_changed) hears a reset too; the page repaint after CLICK_DONE follows
     ldr r3, =CHANGED
     blx r3
-    pop {r5, r6, r7, lr}
+5:  pop {r5, r6, r7, lr}
     add sp, #16
     ldr r12, =CLICK_DONE
     bx r12
@@ -228,6 +250,41 @@ virt_set:                           @ (r0 ID, r1 value) -> r0 0, or -3 for an ID
     pop {r4, pc}
 1:  mvn r0, #2
     pop {r4, pc}
+
+.if VIRT_LEARN
+.thumb_func
+virt_pos:                           @ (r0 ID, r1 a controller's position 0..1, a float's bits) -> r0 1 when the setting changed to
+    push {r4, r5, r6, lr}           @ round(position * its max), 0 when it held that already, -1 for an ID that is not a virtual setting
+    mov r5, r1
+    bl find
+    cbz r0, 2f
+    mov r6, r0
+    ldrb r1, [r6, #5]
+    vmov s0, r5
+    vmov s1, r1
+    vcvt.f32.u32 s1, s1
+    vmul.f32 s0, s0, s1
+    vmov.f32 s1, #0.5
+    vadd.f32 s0, s0, s1
+    vcvt.u32.f32 s0, s0             @ below 0: 0
+    vmov r4, s0
+    cmp r4, r1
+    it hi
+    movhi r4, r1
+    mov r0, r6
+    bl value
+    cmp r0, r4
+    beq 1f
+    mov r0, r6
+    mov r1, r4
+    bl store
+    movs r0, #1
+    pop {r4, r5, r6, pc}
+1:  movs r0, #0
+    pop {r4, r5, r6, pc}
+2:  mov.w r0, #-1
+    pop {r4, r5, r6, pc}
+.endif
 
 press_to:                           @ r0 ID, r1 its default -> r1 where a press at the default goes: its VIRT_PRESS value, or r1
 .if PRESS_COUNT
@@ -535,6 +592,12 @@ moved:
     VIRT_MOVED
 .endif
 .p2align 2
+.if VIRT_LEARN
+virt_forget:                        @ MIDI Learn's forget (ID), filled in by tools/features/usb_monitor.py
+    .word 0
+virt_held:                          @ the HXtra setting whose knob is held down (0: none), for MIDI Learn
+    .hword 0, 0
+.endif
 table:
     VIRT_TABLE
 .p2align 2

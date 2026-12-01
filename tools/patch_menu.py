@@ -626,6 +626,13 @@ class Patch:
     def next(self, align=4):
         return self.cave.next(align)
 
+    def cave_put(self, va, data, what=''):
+        """Writes data into a module already in the code cave, over bytes it left 0 for a later feature to fill (a pointer)."""
+        o = va - self.cave.va
+        if not 0 <= o <= len(self.cave.buf) - len(data) or any(self.cave.buf[o:o + len(data)]):
+            raise SystemExit(f'patch-menu: {self.owner} ({what}): {va:#x} is not {len(data)} zero bytes of the code cave')
+        self.cave.buf[o:o + len(data)] = data
+
     def add(self, data, align=4):
         return self.cave.add(data, align)
 
@@ -905,7 +912,7 @@ def section_pages(m, p, every):
     return out
 
 
-def virtual_inc(virt, packing, stocks, store=None):
+def virtual_inc(virt, packing, stocks, store=None, learn=False):
     """The text of virtual.inc for src/m4/virtual_settings.s: the virtual settings' table and labels, the stock functions, and for
     fields in HXtra's store (setting_ids.STORE) its hs_get and hs_put (store: {'get': va, 'put': va}) and their MOVED places."""
     stored = [packing[vid][1] for vid, _ in virt if packing[vid][0] == setting_ids.STORE]
@@ -922,7 +929,8 @@ def virtual_inc(virt, packing, stocks, store=None):
     lines += [f'.equ STORE_CID, {setting_ids.STORE}', f'.equ STORE_COUNT, {len(stored)}',
               f'.equ STORE_END, {max(stored) + 1 if stored else 0}', f'.equ STORE_BYTES, {setting_ids.STORE_BYTES}',
               f'.equ VIRT_TAG, {setting_ids.VIRT_TAG}', f'.equ HS_GET, {(store or {}).get("get", 0) | bool(store):#x}',
-              f'.equ HS_PUT, {(store or {}).get("put", 0) | bool(store):#x}', f'.equ MOVED_COUNT, {len(moved)}', '.macro VIRT_MOVED']
+              f'.equ HS_PUT, {(store or {}).get("put", 0) | bool(store):#x}', f'.equ MOVED_COUNT, {len(moved)}',
+              f'.equ VIRT_LEARN, {int(learn)}', '.macro VIRT_MOVED']
     for vid, cid, bit, bits in moved:  # a table entry each
         lines += [f'    .hword {vid:#x}', f'    .byte {cid}, {bit}, {bits}, {mine[vid].max}, {mine[vid].default}, 0']
     lines += ['.endm', '.macro VIRT_TABLE']
@@ -967,8 +975,9 @@ def add_virtual(p, virt, packing):
         s = p.modules.get(hs.MODULE) or p.module(hs.MODULE, hs.inc())
         store = {'get': s['hs_get'], 'put': s['hs_put']}
     hooks = {name: p.own_entry(fn, stock, f'the virtual settings ({name})') for name, (fn, stock) in VIRTUAL_HOOKS.items()}
+    learn = bool(store) and {'usb_monitor', 'io_mixer'} <= set(p.values)    # MIDI Learn (src/m4/usb_monitor.s) will be built
     m = p.module('src/m4/virtual_settings.s', inc={'virtual.inc': virtual_inc(virt, packing, {
-        name: hooks[name].stock for name in ('get', 'limits', 'label')}, store)})
+        name: hooks[name].stock for name in ('get', 'limits', 'label')}, store, learn)})
     for name in VIRTUAL_HOOKS:
         hooks[name].to(m[f'virt_{name}'])
     p.virt_set = m['virt_set']

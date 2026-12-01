@@ -110,13 +110,13 @@ GET_STOCK, LIMITS_STOCK, LABEL_STOCK, TRAMPOLINE, DELTA = 0x28d90000, 0x28d90100
 HS_GET, HS_PUT = 0x28d90300, 0x28d90400
 
 
-def assemble(virt=VIRT, packing=PACKING, stocks=None, store=None):
+def assemble(virt=VIRT, packing=PACKING, stocks=None, store=None, learn=False):
     if not os.path.exists(m4asm.CLANG):
         pytest.skip('no clang')
     stocks = stocks or {'get': GET_STOCK, 'limits': LIMITS_STOCK, 'label': LABEL_STOCK}
     with tempfile.TemporaryDirectory() as d:
         for name, text in (('hxtra.inc', pm.hxtra_inc(MODS, setting_ids.by_name())),
-                           ('virtual.inc', pm.virtual_inc(virt, packing, stocks, store))):
+                           ('virtual.inc', pm.virtual_inc(virt, packing, stocks, store, learn))):
             with open(os.path.join(d, name), 'w') as f:
                 f.write(text)
         return m4asm.assemble_module(os.path.join(pm.ROOT, 'src/m4/virtual_settings.s'), include=(d,))
@@ -125,8 +125,8 @@ def assemble(virt=VIRT, packing=PACKING, stocks=None, store=None):
 class Engine:
     """virtual_settings.s in unicorn: fake container records, a step that adds the delta, and the stock exits as stubs."""
 
-    def __init__(self, m4emu, virt=VIRT, packing=PACKING, store=False):
-        code, self.sym = assemble(virt, packing, store={'get': HS_GET, 'put': HS_PUT} if store else None)
+    def __init__(self, m4emu, virt=VIRT, packing=PACKING, store=False, learn=False):
+        code, self.sym = assemble(virt, packing, store={'get': HS_GET, 'put': HS_PUT} if store else None, learn=learn)
         self.m = m = m4emu.M4(code, CODE)
         self.record, self.puts = None, []   # the store's tag-1 record (None: none), and each put's bytes
         if store:
@@ -675,3 +675,71 @@ def test_every_mixer_level_toggles_0db_and_off():
     from features import input_mixer, output_mixer
     levels = [s for s in output_mixer.SETTINGS + input_mixer.SETTINGS if s.values == output_mixer.VALUES]
     assert len(levels) == 38 and all({s.default, s.press} == {0, output_mixer.STEP_0DB} for s in levels)
+
+
+FORGET = 0x28d90700                         # MIDI Learn's forget, as tools/features/usb_monitor.py fills virt_forget
+
+
+def learn_engine(m4emu):
+    e = Engine(m4emu, learn=True)
+    e.m.u32(e.va('virt_forget'), FORGET | 1)
+    e.m.stub(FORGET)
+    return e
+
+
+def held(e):
+    return struct.unpack('<H', e.m.read(e.va('virt_held'), 2))[0]
+
+
+def test_without_midi_learn_none_of_it_is_built(m4emu):
+    e = Engine(m4emu)
+    assert not {'virt_held', 'virt_forget', 'virt_pos'} & set(e.sym)
+    e.set(105, 2, 4)
+    e.m.write(VIEW + 0x45, b'\x01')
+    e.m.call(e.va('virt_click'), VIEW, 0, TABLE, 0)
+    assert e.container(105) == (2, 2), 'the reset, as before, even with ACTION held'
+
+
+def test_built_but_not_filled_in_a_press_arms_nothing(m4emu):
+    e = Engine(m4emu, learn=True)
+    e.set(105, 2, 4)
+    e.m.write(VIEW + 0x45, b'\x01')
+    e.m.call(e.va('virt_click'), VIEW, 0, TABLE, 0)
+    assert held(e) == 0 and e.container(105) == (2, 2)
+
+
+def test_a_press_arms_midi_learn_and_still_resets(m4emu):
+    e = learn_engine(m4emu)
+    e.set(105, 2, 4)
+    e.m.write(VIEW + 0x45, b'\x00')
+    e.m.call(e.va('virt_click'), VIEW, 0, TABLE, 0)
+    assert held(e) == 0xcc and e.container(105) == (2, 2) and e.m.calls(FORGET) == []
+    e.m.write(e.va('virt_held'), bytes(2))
+    e.m.call(e.va('virt_click'), VIEW, 2, TABLE, 0)                 # a stock setting: not learnable
+    assert held(e) == 0
+
+
+def test_action_held_and_a_press_forgets_and_does_nothing_else(m4emu):
+    e = learn_engine(m4emu)
+    e.set(105, 2, 4)
+    e.m.write(VIEW + 0x45, b'\x01')
+    e.m.log.clear()
+    e.m.call(e.va('virt_click'), VIEW, 0, TABLE, 0)
+    assert [tuple(c[:1]) for c in e.m.calls(FORGET)] == [(0xcc,)] and held(e) == 0
+    assert e.container(105) == (2, 4) and e.m.calls(CHANGED) == [], 'no reset'
+    assert e.m.read(VIEW + 0x45, 1) == b'\x00', 'its release opens no action panel'
+    assert [at for at, _ in e.m.log][-1] == CLICK_DONE
+
+
+def test_virt_pos_sets_round_position_times_max(m4emu):
+    e = Engine(m4emu, learn=True)
+    f = lambda x: struct.unpack('<I', struct.pack('<f', x))[0]
+    call = lambda pid, x: (lambda r: r - (1 << 32) if r >> 31 else r)(e.m.call(e.va('virt_pos'), pid, f(x)))
+    assert call(0xcc, 1.0) == 1 and e.get(0xcc)[1] == (2, 4)
+    assert call(0xcc, 1.0) == 0, 'already there'
+    assert call(0xcc, 0.4) == 1 and e.get(0xcc)[1] == (2, 2)        # 1.6
+    assert call(0xcc, 0.0) == 1 and e.get(0xcc)[1] == (2, 0)
+    assert call(0xcd, 64 / 127) == 1 and e.get(0xcd)[1] == (2, 1), 'an Off/On: CC 64 and up is On'
+    assert call(0xcd, 63 / 127) == 1 and e.get(0xcd)[1] == (2, 0)
+    assert call(0xce, 1.0) == 1 and e.get(0xce)[1] == (2, 199)
+    assert call(0x40, 1.0) == -1, 'not a virtual setting'

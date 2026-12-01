@@ -736,9 +736,13 @@ def test_a_long_fast_sweep_sends_one_code_a_cc_and_nothing_else(mix):
     assert len(mix.m.calls(CONTROLLERS_CC)) == stock and mix.redraws == 0
 
 
-# ---- MIDI Learn (src/m4/usb_monitor.s ml_cc): a level held on the Mixer page binds the next CC; the bindings in HXtra's store
+# ---- MIDI Learn (src/m4/usb_monitor.s ml_cc): a setting held down binds the next controller; the bindings in HXtra's store
 
 HS_GET, HS_PUT, HS_DATA = 0x28d90300, 0x28d90400, 0x28700000
+VIRT_HELD, VIRT_POS, CHANGED_ALL = 0x28700010, 0x28d90600, 0x28dceb30    # the engine's held setting and virt_pos; CHANGED
+STORE = {'hs_get': HS_GET & ~1, 'hs_put': HS_PUT & ~1, 'hs_data': HS_DATA}
+VIRT = {'virt_held': VIRT_HELD, 'virt_pos': VIRT_POS}
+B = 0xcb                                    # ML_BASE: a table byte is the learned setting's ID - B
 
 
 class LearnMonitor(MixMonitor):
@@ -746,8 +750,8 @@ class LearnMonitor(MixMonitor):
 
     def __init__(self, m4emu):
         if 'learn' not in _code:
-            _code['learn'] = m4emu.assemble('src/m4/usb_monitor.s', MODS, IDS, virt_set=VSET, inc={'io_mix.inc': um.io_mix_inc(
-                True, {'hs_get': HS_GET & ~1, 'hs_put': HS_PUT & ~1, 'hs_data': HS_DATA})})
+            _code['learn'] = m4emu.assemble('src/m4/usb_monitor.s', MODS, IDS, virt_set=VSET,
+                                            inc={'io_mix.inc': um.io_mix_inc(True, STORE, VIRT)})
         saved, _code['mix'] = _code.get('mix'), _code['learn']
         try:
             super().__init__(m4emu)
@@ -760,6 +764,14 @@ class LearnMonitor(MixMonitor):
         self.m.u32(HS_DATA, 1)              # loaded
         self.m.stub(HS_GET, self.hs_get)
         self.m.stub(HS_PUT, self.hs_put)
+        self.m.write(VIRT_HELD, bytes(4))
+        self.positions, self.pos_changes = [], 1    # each virt_pos (ID, position), and what it answers
+        self.m.stub(VIRT_POS, self.virt_pos)
+        self.m.stub(CHANGED_ALL)
+
+    def virt_pos(self, m):
+        self.positions.append((m.reg('r0'), struct.unpack('<f', struct.pack('<I', m.reg('r1')))[0]))
+        m.reg('r0', self.pos_changes)
 
     def hs_get(self, m):
         assert (m.reg('r0'), m.reg('r2')) == (2, 130)
@@ -777,7 +789,7 @@ class LearnMonitor(MixMonitor):
         m.reg('r0', 0)
 
     def hold(self, pid):
-        self.m.write(MOD + self.sym['ml_held'], struct.pack('<H', pid))
+        self.m.write(VIRT_HELD, struct.pack('<H', pid))
 
     def exp(self, pedal, position):
         """The EXP listener's tail call CONTROLLERS_CC(table, pedal, -, position) through um_exp -> its SET_OUTPUT calls."""
@@ -787,7 +799,7 @@ class LearnMonitor(MixMonitor):
         return [tuple(c[:3]) for c in self.m.calls(SET_OUTPUT)[before:]]
 
     def held(self):
-        return struct.unpack('<H', self.m.read(MOD + self.sym['ml_held'], 2))[0]
+        return struct.unpack('<H', self.m.read(VIRT_HELD, 2))[0]
 
 
 @pytest.fixture
@@ -812,7 +824,7 @@ def test_a_held_level_takes_the_next_cc_and_keeps_it(learn):
     assert learn.midi(20, 127) == []
     assert learn.stored[-1] == (LEVEL_IDS[9], 73) and learn.sent[sent:] == [(3, 9, 73)], 'bound and applied at once'
     assert learn.held() == 0, 'one binding a press'
-    assert learn.puts == [bytes(20) + bytes([10]) + bytes(109)]
+    assert learn.puts == [bytes(20) + bytes([LEVEL_IDS[9] - B]) + bytes(109)]
     learn.midi(20, 0)
     assert learn.stored[-1] == (LEVEL_IDS[9], 0) and len(learn.m.calls(CONTROLLERS_CC)) == stock
     learn.midi(21, 64)
@@ -826,16 +838,14 @@ def test_a_level_keeps_one_learned_cc_and_a_learned_cc_wins_over_the_window(lear
     learn.midi(20, 10)
     learn.hold(LEVEL_IDS[0])
     learn.midi(22, 10)
-    assert learn.record[20] == 0 and learn.record[22] == 1, 'the level moved to its new CC'
+    assert learn.record[20] == 0 and learn.record[22] == LEVEL_IDS[0] - B, 'the level moved to its new CC'
     learn.hold(OUT_IDS[2])
     learn.midi(83, 127)                     # the window's level 1, now learned to Send L's own level
-    assert learn.stored[-1] == (OUT_IDS[2], 73) and learn.record[83] == 24 + 2 + 1
+    assert learn.stored[-1] == (OUT_IDS[2], 73) and learn.record[83] == OUT_IDS[2] - B
     learn.hold(INPUT_IDS[7])
     learn.midi(30, 127)
-    assert learn.stored[-1] == (INPUT_IDS[7], 73) and learn.record[30] == 30 + 7 + 1
-    learn.hold(INPUT_IDS[8])                # the Input Mixer's On is not a level: nothing bound, the CC goes on
-    learn.midi(31, 127)
-    assert learn.record[31] == 0 and tuple(learn.m.calls(CONTROLLERS_CC)[-1])[2] == 31
+    assert learn.stored[-1] == (INPUT_IDS[7], 73) and learn.record[30] == INPUT_IDS[7] - B
+    assert learn.positions == [], 'the levels take their own path, not virt_pos'
 
 
 def test_forget_lets_a_levels_cc_go(learn):
@@ -844,7 +854,7 @@ def test_forget_lets_a_levels_cc_go(learn):
     learn.hold(LEVEL_IDS[3])
     learn.midi(25, 127)
     learn.m.call(MOD + learn.sym['ml_forget'], LEVEL_IDS[1])     # another level: nothing to let go
-    assert learn.record[25] == 4
+    assert learn.record[25] == LEVEL_IDS[3] - B
     learn.m.call(MOD + learn.sym['ml_forget'], LEVEL_IDS[3])
     assert learn.record == bytes(130)
     learn.midi(25, 0)
@@ -854,7 +864,7 @@ def test_forget_lets_a_levels_cc_go(learn):
 def test_the_bindings_come_from_the_store_and_wait_for_its_load(learn):
     learn.mix = 1
     learn.send(CTX, APP, 0, MAIN)
-    learn.record = bytes(40) + bytes([5]) + bytes(87)
+    learn.record = bytes(40) + bytes([LEVEL_IDS[4] - B]) + bytes(87)
     learn.m.u32(HS_DATA, 0)                 # not loaded yet: nothing learned, nothing read
     learn.midi(40, 127)
     assert learn.gets == 0 and learn.stored == []
@@ -863,19 +873,21 @@ def test_the_bindings_come_from_the_store_and_wait_for_its_load(learn):
     assert learn.gets == 1 and learn.stored[-1] == (LEVEL_IDS[4], 73)
 
 
-def test_the_learn_build_takes_the_store():
-    inc = um.io_mix_inc(True, {'hs_get': 0x28e61000, 'hs_put': 0x28e61100, 'hs_data': 0x28e61200})
+def test_the_learn_build_takes_the_store_and_the_engine():
+    inc = um.io_mix_inc(True, {'hs_get': 0x28e61000, 'hs_put': 0x28e61100, 'hs_data': 0x28e61200}, VIRT)
     assert '.equ LEARN, 1\n' in inc and '.equ HS_GET, 0x28e61001\n' in inc and '.equ HS_DATA, 0x28e61200\n' in inc
+    assert f'.equ VIRT_HELD, {VIRT_HELD:#x}\n' in inc and f'.equ VIRT_POS, {VIRT_POS | 1:#x}\n' in inc
     assert '.equ LEARN, 0\n' in um.io_mix_inc(True, None) and '.equ LEARN, 0\n' in um.io_mix_inc(False, None)
+    assert '.equ LEARN, 0\n' in um.io_mix_inc(True, STORE, None), 'no engine, no Learn'
 
 
-@pytest.mark.parametrize('store', [None, {'hs_get': 0x28e61000, 'hs_put': 0x28e61100, 'hs_data': 0x28e61200}])
+@pytest.mark.parametrize('store', [None, STORE])
 def test_the_words_stm_and_ldm_take_are_aligned(m4emu, store):
     """um_ctx takes stmia/ldmia, which fault on the M4 at an unaligned address (unicorn does not): HXtra_learn_1 put it at +0x50a,
     and the faulting boot left the unit without HXtra's USB commands."""
     for mixer in (True, False):
-        _, sym = m4emu.assemble('src/m4/usb_monitor.s', MODS, IDS, virt_set=VSET, inc={'io_mix.inc': um.io_mix_inc(mixer, store if mixer else None)})
-        for name in ('um_sent', 'um_ctx', 'ml_held'):
+        _, sym = m4emu.assemble('src/m4/usb_monitor.s', MODS, IDS, virt_set=VSET, inc={'io_mix.inc': um.io_mix_inc(mixer, store if mixer else None, VIRT)})
+        for name in ('um_sent', 'um_ctx', 'ml_view', 'ml_table'):
             if name in sym:
                 assert sym[name] % 4 == 0, (mixer, name, hex(sym[name]))
 
@@ -889,7 +901,7 @@ def test_a_held_level_takes_an_exp_pedal_and_the_stock_still_gets_every_move(lea
     sent = len(learn.sent)
     learn.exp(2, 1.0)
     assert learn.stored[-1] == (OUT_IDS[0], 73) and learn.sent[sent:] == [(3, 34, 73)]
-    assert learn.record[129] == 24 + 1 and learn.record[128] == 0 and learn.held() == 0
+    assert learn.record[129] == OUT_IDS[0] - B and learn.record[128] == 0 and learn.held() == 0
     calls = learn.m.calls(CONTROLLERS_CC)
     learn.exp(2, 0.0)
     assert learn.stored[-1] == (OUT_IDS[0], 0)
@@ -898,10 +910,55 @@ def test_a_held_level_takes_an_exp_pedal_and_the_stock_still_gets_every_move(lea
     assert learn.stored[-1] == (OUT_IDS[0], 0), 'EXP 1 is not learned'
 
 
-def test_an_old_128_byte_table_still_reads(learn):
+def test_a_128_byte_table_still_reads(learn):
     learn.mix = 1
     learn.send(CTX, APP, 0, MAIN)
-    learn.record = bytes(40) + bytes([5]) + bytes(87)
+    learn.record = bytes(40) + bytes([LEVEL_IDS[4] - B]) + bytes(87)
     learn.exp(1, 1.0)
     learn.midi(40, 127)
     assert learn.stored == [(LEVEL_IDS[4], 73)], 'the CC as before; EXP 1 unlearned'
+
+
+def test_any_virtual_setting_takes_a_controller_through_virt_pos_and_changed(learn):
+    path_a = IDS['usb_monitor.path_a']
+    learn.send(CTX, APP, 0, MAIN)
+    learn.hold(path_a)
+    stock = len(learn.m.calls(CONTROLLERS_CC))
+    learn.midi(20, 127)
+    assert learn.record[20] == path_a - B and learn.positions == [(path_a, 1.0)] and learn.stored == []
+    assert [tuple(c[:2]) for c in learn.m.calls(CHANGED_ALL)] == [(MOD + learn.sym['ml_view'], path_a)]
+    assert learn.m.read(MOD + learn.sym['ml_view'] + 0xa, 1) == b'\xff', 'no section: the stock repaint does nothing'
+    assert len(learn.m.calls(CONTROLLERS_CC)) == stock, 'a learned CC is the setting\'s alone'
+    learn.showing = 1
+    learn.pos_changes = 0                   # the setting held that value already: nothing to hear, nothing to repaint
+    redraws = len(learn.m.calls(REDRAW))
+    learn.midi(20, 127)
+    assert len(learn.m.calls(CHANGED_ALL)) == 1 and len(learn.m.calls(REDRAW)) == redraws
+    learn.pos_changes = 1
+    learn.exp(1, 0.25)
+    assert learn.positions[-1] == (path_a, 1.0), 'EXP 1 is not learned'
+    learn.hold(path_a)
+    learn.exp(1, 0.25)
+    assert learn.record[128] == path_a - B and learn.record[20] == 0, 'one controller a setting'
+    assert learn.positions[-1] == (path_a, 0.25) and len(learn.m.calls(REDRAW)) == redraws + 1, 'Global Settings repainted'
+
+
+def test_held_ids_outside_the_virtual_range_bind_nothing(learn):
+    learn.send(CTX, APP, 0, MAIN)
+    for pid in (0x40, B):
+        learn.hold(pid)
+        learn.midi(20, 127)
+        assert learn.puts == [] and learn.held() == 0 and tuple(learn.m.calls(CONTROLLERS_CC)[-1])[2] == 20
+
+
+def test_forget_of_any_setting(learn):
+    path_a = IDS['usb_monitor.path_a']
+    learn.hold(path_a)
+    learn.midi(20, 127)
+    learn.hold(path_a)
+    learn.exp(2, 1.0)
+    learn.hold(path_a)
+    learn.midi(21, 127)
+    assert learn.record[21] == path_a - B and learn.record[20] == learn.record[129] == 0
+    learn.m.call(MOD + learn.sym['ml_forget'], path_a)
+    assert learn.record == bytes(130)

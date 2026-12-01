@@ -8,6 +8,8 @@ the setting inside USB Input Trim (trim + 1000 * (mode + 1)), which src/sharc/us
 (tools/patch_usbmon.py; USB Only silences the Send jacks' writer, Main+Snd adds Main into the Send jacks' words). A preset saved meanwhile holds Send for path A, which a stock unit refuses on load, leaving path
 A on Main. A turn or a reset of the setting sends path A's destination again at once. A checkbox in the web page's DSP features
 (WEB 'dsp': its DSP code takes Block 3 room, tools/block3.py) and HX_USB_MONITOR for build.py."""
+import struct
+
 from features import Setting
 from features import hxtra_store as hs
 import patch_menu as pm
@@ -31,25 +33,34 @@ MIDI_CC_CALL, CONTROLLERS_CC = 0x28d9b91a, 0x28dde408     # MIDI receive's one c
 EXP_CALL = 0x28d947fe       # the EXP pedals' listener (key queue class 6, codes 0/1): its tail call CONTROLLERS_CC(table, 1/2, -, 0..1)
 
 
-def io_mix_inc(mixer, store):
-    """io_mix.inc: IO_MIX, and LEARN (MIDI Learn, with the mixer and HXtra's store) with the store's hs_get, hs_put and hs_data."""
-    s = store or {}
-    return (f'.equ IO_MIX, {int(mixer)}\n.equ LEARN, {int(bool(store))}\n'
-            f".equ HS_GET, {s['hs_get'] | 1 if store else 0:#x}\n.equ HS_PUT, {s['hs_put'] | 1 if store else 0:#x}\n"
-            f".equ HS_DATA, {s['hs_data'] if store else 0:#x}\n")
+VIRT = 'src/m4/virtual_settings.s'
+
+
+def io_mix_inc(mixer, store, virt=None):
+    """io_mix.inc: IO_MIX, and LEARN (MIDI Learn, with the mixer, HXtra's store and the virtual settings engine) with the store's
+    hs_get, hs_put and hs_data and the engine's virt_held and virt_pos."""
+    learn = bool(store and virt)
+    s, v = (store, virt) if learn else ({}, {})
+    return (f'.equ IO_MIX, {int(mixer)}\n.equ LEARN, {int(learn)}\n'
+            f".equ HS_GET, {s['hs_get'] | 1 if learn else 0:#x}\n.equ HS_PUT, {s['hs_put'] | 1 if learn else 0:#x}\n"
+            f".equ HS_DATA, {s['hs_data'] if learn else 0:#x}\n"
+            f".equ VIRT_HELD, {v['virt_held'] if learn else 0:#x}\n.equ VIRT_POS, {v['virt_pos'] | 1 if learn else 0:#x}\n")
 
 
 def apply(p):
     hook = p.own_entry(SEND_FN, SEND_FN_STOCK, 'the send of a path\'s destination to the DSP')
     mixer = 'io_mixer' in p.values     # tools/features/io_mixer.py: its setting rides in the mode code
     store = getattr(p, 'modules', {}).get(hs.MODULE) if mixer else None
-    m = p.module('src/m4/usb_monitor.s', inc={'io_mix.inc': io_mix_inc(mixer, store)})
+    virt = getattr(p, 'modules', {}).get(VIRT) if store else None
+    virt = virt if virt and 'virt_forget' in virt.symbols else None     # the engine built for MIDI Learn (patch_menu.add_virtual)
+    m = p.module('src/m4/usb_monitor.s', inc={'io_mix.inc': io_mix_inc(mixer, store, virt)})
     p.chain_entry(CHANGED, CHANGED_STOCK, after=m['um_changed'])
     p.chain_entry(PAGE, PAGE_STOCK, after=m['um_page'])
     if mixer:                       # the Output Mixer's MIDI CCs (tools/features/output_mixer.py)
         p.own_call(MIDI_CC_CALL, CONTROLLERS_CC, "MIDI receive's CC to the controller assignments", m['um_midi'])
-    if store:                       # MIDI Learn takes EXP 1/2 too
+    if store and virt:              # MIDI Learn: EXP 1/2 too, and the virtual settings' knob presses arm and forget it
         p.own_call(EXP_CALL, CONTROLLERS_CC, "an EXP pedal's move to the controller assignments", m['um_exp'])
+        p.cave_put(virt['virt_forget'], struct.pack('<I', m['ml_forget'] | 1), "MIDI Learn's forget, for the virtual settings")
     a = pm.Asm(p.next())
     a.movw_movt(12, hook.stock | 1)
     a.bw(m['um_send'])

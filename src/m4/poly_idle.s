@@ -9,7 +9,8 @@
 .syntax unified
 .thumb
 .include "hxtra.inc"
-.include "poly.inc"                 @ POLY_COUNT, POLY_NAMES, UM_CTX, CODE_RUN, CODE_IDLE
+.include "poly.inc"                 @ POLY_COUNT, POLY_NAMES, UM_CTX, CODE_RUN, CODE_IDLE, PI_FORCE (1 in test images:
+                                    @ Idle without the setting, which a test must not store on the unit)
 .equ POLL_MS, 50
 .equ IDLE_POLLS, 4                  @ 200 ms bypassed before the analysis stops: the block's own fade has ended
 .equ DSP_MODEL, 0x28449e78          @ the DSP model: block records of 0x54 bytes (m4/dsp-cost.md)
@@ -78,11 +79,13 @@ pi_put_done:
 
 pi_want:                            @ -> r0 1 when the setting is Idle and the preset has Poly-engine blocks, none of them on
     push {r4-r7, lr}
+.if !PI_FORCE
     movw r0, #SETTING_POLY_IDLE_BYPASSED
     movs r1, #SETTING_POLY_IDLE_BYPASSED_MAX
     movs r2, #SETTING_POLY_IDLE_BYPASSED_DEFAULT
     bl hxtra_setting_get
     cbz r0, pi_want_done
+.endif
     ldr r4, =DSP_MODEL
     ldr r4, [r4]
     movs r0, #0

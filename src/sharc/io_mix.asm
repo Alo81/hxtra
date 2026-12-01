@@ -45,6 +45,8 @@
 .equ ORIG_2A97, 0x8cdca
 .equ CHAIN_2A94, XI_CHAIN_2A94          // what each reader's registry entry was before: Input SC's wrapper, or the stock code
 .equ CHAIN_2A97, XI_CHAIN_2A97          // (tools/patch_usbmon.py reads it)
+.equ ORIG_9C4E, 0x8ea31                 // the Poly engine's stock process code (HX_POLY_IDLE: ENTRY_9C4E)
+.equ POLY_CNT, 0x198                    // its state's frame countdown
 .equ N_IN, 8                            // the Input Mixer's crosspoints: 2 rows of 4 inputs, after N_XP; then its On
 .equ ROW, 11                            // X_ROWS' words a row
 .equ N_ROWS, 6                          // then each row's output level
@@ -84,6 +86,8 @@ X_ISAVE:  .space 8
 X_PK:     .space N_MTR                  // the meters' peaks (linear), then their clip holds (blocks left)
 X_HOLD:   .space N_MTR
 X_MCNT:   .space 1                      // blocks metered
+//POLYX_POLY:   .space 1                      // HX_POLY_IDLE: 1 while every Poly-engine block is bypassed (ENTRY_9C4E)
+//POLYX_PSAVE:  .space 2                      // ENTRY_9C4E's I4 and MODE1
 // the four inputs this block, 16 samples each, are kept in X_A and X_B (64 words): those are free until the output writers,
 // which run after every Input block
 
@@ -603,6 +607,7 @@ xc_out:                                 // N_XP + 2 + N_IN + row: that row's out
     IF LT JUMP xc_ret;
     R1 = N_ROWS - 1;
     COMP(R0, R1);
+//POLY    IF GT JUMP xc_poly;
     IF GT JUMP xc_ret;                  // none of ours
     R1 = R0 + R0;
     R1 = R1 + R0;
@@ -620,3 +625,33 @@ xc_ret:
     JUMP (M14, I12) (DB);
     NOP;
     RFRAME;
+
+// Poly Idle (HX_POLY_IDLE; tools/patch_usbmon.py keeps these //POLY lines only then): the Poly engine (primitive 0x9c4e: Poly
+// Wham, Pitch, Capo, Detune, Bass Wham, both 12-strings, Infinite Sustain, Poly Sustain) runs on, bypassed or not, and every
+// [4] blocks its process function (0x172263, through 0x8ea31 and 0x17b118) posts a frame to a pitch analysis task that costs
+// about 27% of the DSP (docs/research/sharc/ddr2-speed.md, round 7). It posts when its countdown, word POLY_CNT of its state
+// (DM(DM(2, I3)), I3 its member record), is 0, and counts it down otherwise. While the M4 says every Poly-engine block is
+// bypassed (src/m4/poly_idle.s, code N_XP + 2 + N_IN + N_ROWS), ENTRY_9C4E sets the countdown to 1 before each call: the
+// engine keeps running on its input, so its buffers stay current, and posts again on the first call after the flag clears.
+//POLYxc_poly:                                // the code past the outputs' levels: Poly Idle, step 0 or 1
+//POLY    R1 = N_ROWS;
+//POLY    COMP(R0, R1);
+//POLY    IF NE JUMP xc_ret;
+//POLY    DM(X_POLY) = R8;
+//POLY    JUMP xc_ret;
+//POLYENTRY_9C4E:                             // primitive 0x9c4e's process: R0 and I4 only, I4 and MODE1 kept
+//POLY    R0 = DM(X_POLY);
+//POLY    R0 = PASS R0;
+//POLY    IF EQ JUMP ORIG_9C4E;
+//POLY    DM(X_PSAVE + 0) = I4;
+//POLY    DM(X_PSAVE + 1) = MODE1;
+//POLY    BIT CLR MODE1 PEYEN | BDCST9;
+//POLY    NOP;
+//POLY    I4 = DM(2, I3);
+//POLY    R0 = DM(0, I4);
+//POLY    I4 = R0;
+//POLY    R0 = 1;
+//POLY    DM(POLY_CNT, I4) = R0;
+//POLY    MODE1 = DM(X_PSAVE + 1);
+//POLY    I4 = DM(X_PSAVE + 0);
+//POLY    JUMP ORIG_9C4E;

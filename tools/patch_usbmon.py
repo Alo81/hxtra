@@ -15,6 +15,8 @@ path A's destination: trim + 1000 * (mode + 1). The app's parameter map hands th
            Send buses (mix_rows() reads HX_IO_MIX), while Global Settings > Ins/Outs > Mixer is On (tools/features/io_mixer.py);
            and the Input Mixer: the Input blocks' jack readers, 0x2a94 (Main) and 0x2a97 (Return), entering it, each after the
            reader it had before (input_chain(): Input Sidechain's wrapper with HX_GATE_SC, which patch_sidechain.py installs first).
+           With HX_POLY_IDLE too, io_mix.asm's //POLY lines: the Poly engine's process (primitive 0x9c4e) entering ENTRY_9C4E,
+           which holds its frame countdown while the M4 says every Poly-engine block is bypassed (poly_code(); tools/features/poly_idle.py).
 """
 import argparse
 import os
@@ -33,6 +35,7 @@ SEND, SEND_PROC = 0x2aaa, 0x8ce36       # the Send jacks' writer and its stock p
 MAIN, MAIN_PROC = 0x2aa8, 0x8ce33       # the Main jacks' writer and its stock process code
 PHONES, PHONES_PROC = 0x2aab, 0x8ce30   # the phones' writer and its stock process code
 USB_OUT, USB_OUT_PROC = 0x2aac, 0x8ce11 # USB out's writer and its stock process code
+POLY_FLAG, POLY, POLY_PROC = 'HX_POLY_IDLE', 0x9c4e, 0x8ea31     # Poly Idle: the Poly engine and its stock process code
 GAIN, GAIN_PROC, GAIN_CTRL = 0x80, 0x8d7f5, 0x60f3e2   # the Level gain: process code and control function
 JACK, JACK_PROC = 0x2a94, 0x8cdbb       # the Input block's Main jack reader and its stock process code
 RETURN, RETURN_PROC = 0x2a97, 0x8cdca   # its Return reader
@@ -91,6 +94,7 @@ IN_SIDES, IN_SOURCES = ('l', 'r'), ('main_l', 'main_r', 'return_l', 'return_r') 
 IN_FIRST = PHONES_MODE + 1                          # its crosspoints: IN_FIRST + 4 side + input
 INPUT_ON = IN_FIRST + len(IN_SIDES) * len(IN_SOURCES)   # the crosspoint whose step is Input Mixer On (0 or 1)
 OUT_FIRST = INPUT_ON + 1                            # each output's own level: OUT_FIRST + its row (MIX_DESTS order)
+POLY_IDLE = OUT_FIRST + len(MIX_DESTS)              # the crosspoint whose step is Poly Idle's flag (HX_POLY_IDLE: io_mix.asm xc_poly)
 
 
 def level_code(dest, src, db):
@@ -120,6 +124,11 @@ def output_code(dest, db):
 def input_on_code(on):
     """The value that turns the Input Mixer on or off."""
     return LEVEL_BASE + 128 * INPUT_ON + int(bool(on))
+
+
+def poly_code(idle):
+    """The value that holds the Poly engine's analysis (True: every Poly-engine block is bypassed) or lets it run."""
+    return LEVEL_BASE + 128 * POLY_IDLE + int(bool(idle))
 
 
 def phones_code(knob):
@@ -159,6 +168,8 @@ def _mix_text(rows, chain=(JACK_PROC, RETURN_PROC)):
         text = text.replace('X_ROWS_END:\n', 'X_ROWS_END:\n' + data, 1)
         text = text.replace('// the control function, at XM_CTRL_BASE', code + '// the control function, at XM_CTRL_BASE', 1)
         text = text.replace('//BENCH', '') + '\n' + ddr2
+    if os.environ.get(POLY_FLAG):
+        text = text.replace('//POLY', '')
     return text.replace('XI_CHAIN_2A94', f'{chain[0]:#x}').replace('XI_CHAIN_2A97', f'{chain[1]:#x}')
 
 
@@ -168,6 +179,8 @@ def dsp_asm(dm, pm, env=os.environ, ctrl=None, chain=None):
     the Input Mixer's wrappers calling chain (default: input_chain(env), which places Input Sidechain: a size takes the stock
     readers, the same instructions, as block3.place sizes this file too)."""
     rows = mix_rows(env)
+    if env.get(POLY_FLAG) and rows is None:
+        raise SystemExit(f'{POLY_FLAG} needs HX_IO_MIX: its flag rides on the Output Mixer\'s level codes')
     ctrl = block3.ctrl_place(FLAG, env) if ctrl is None else ctrl
     um = _hooks(open(ASM).read(), rows is not None)
     for k, v in (('UM_DM_BASE', dm), ('UM_PM_BASE', pm), ('UM_CTRL_BASE', ctrl)):
@@ -240,6 +253,8 @@ def patch_dsp(l6ia_bytes, log=print):
     if 'ENTRY_2A94' in syms:                # the Input Mixer: its entries replace any earlier wrapper's, which they call
         ldr += pa.wrap_primitive(e2, f'{JACK:#x}:{JACK_PROC:#x}', syms['ENTRY_2A94'])
         ldr += pa.wrap_primitive(e2, f'{RETURN:#x}:{RETURN_PROC:#x}', syms['ENTRY_2A97'])
+    if 'ENTRY_9C4E' in syms:                # Poly Idle (HX_POLY_IDLE)
+        ldr += pa.wrap_primitive(e2, f'{POLY:#x}:{POLY_PROC:#x}', syms['ENTRY_9C4E'])
     if os.environ.get(BENCH_FLAG) and '//@@ENTRIES ' in _bench_text():     # cold_count: JUMPs to its stubs over stock entries
         import sys
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sharc'))

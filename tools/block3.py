@@ -12,6 +12,11 @@ the numbers tools/m4cache.py writes.
 
 HX_NAM_SLOTS: how many NAM blocks play at once, 3, 2, 1 or 0 (no NAM A2 Lite at all); unset, the most that leave room for the
 features that are on (HX_GR=1 alone: 2).
+
+HX_COLD_MOVE=1 (tools/patch_coldmove.py) frees a run of stock code in Block 0 (B0: 336 instructions) by moving it to DDR2: the
+features that are on put their code there, largest first while it has room (b0_place), and keep only their data in Block 3
+(their cost there: cost_in()). The copy takes the top of the DDR2 code room (COLD_DDR2), so the features' control code packs
+under it.
 """
 import functools
 import importlib
@@ -24,12 +29,35 @@ sys.path.insert(0, SCRIPT_DIR)
 sys.path.insert(0, os.path.join(SCRIPT_DIR, 'sharc'))
 
 import nam_multi
+import patch_coldmove
 
 VAR = 'HX_NAM_SLOTS'
 SLOTS = (3, 2, 1, 0)
 # (switch, the tool whose dsp_size() gives its (data words, instructions)), from the top of the room down
 FEATURES = (('HX_CLICK', 'patch_click'), ('HX_FX_GATE', 'patch_gate'), ('HX_GR', 'patch_comp'), ('HX_USB_MONITOR', 'patch_usbmon'),
             ('HX_GATE_SC', 'patch_sidechain'))
+
+
+COLD = patch_coldmove.FLAG
+B0 = (patch_coldmove.SPAN[0], patch_coldmove.SPAN[1] + 1)      # [lo, hi) 48-bit addresses freed by the move, lo even
+
+
+def b0_place(env=os.environ):
+    """{feature: its code's 48-bit address in B0} with HX_COLD_MOVE: the features on, largest code first, each from an even
+    instruction while B0 has room for it."""
+    if not env.get(COLD):
+        return {}
+    out, at = {}, B0[0]
+    for f in sorted(on(env), key=lambda f: (-size(f)[1], [g for g, _ in FEATURES].index(f))):
+        n = size(f)[1] + (size(f)[1] & 1)
+        if at + n <= B0[1]:
+            out[f], at = at, at + n
+    return out
+
+
+def cost_in(flag, env=os.environ):
+    """The Block 3 words the feature takes in the build env describes: cost(), or its data alone when its code is in B0."""
+    return 3 * -(-size(flag)[0] // 3) if flag in b0_place(env) else cost(flag)
 
 
 def nw(pm):
@@ -94,15 +122,15 @@ def fits(slots, flags):
 def slots(env=os.environ):
     """The NAM slot count of the build env describes: HX_NAM_SLOTS, else the most that leave room for the features on."""
     want, raw = on(env), env.get(VAR)
-    need = sum(cost(f) for f in want)
+    need = sum(cost_in(f, env) for f in want)
     if raw:
         if raw not in [str(s) for s in SLOTS]:
             raise SystemExit(f'{VAR} is one of {", ".join(map(str, SLOTS))}, not {raw!r}')
-        if not fits(int(raw), want):
+        if need > words(int(raw)):
             raise SystemExit(f'{" + ".join(want)} take {need} words of Block 3; {raw} NAM slots leave {words(int(raw))}')
         return int(raw)
     for s in SLOTS:
-        if fits(s, want):
+        if need <= words(s):
             return s
     raise SystemExit(f'{" + ".join(want)} take {need} words of Block 3, more than it has ({words(0)})')
 
@@ -112,10 +140,19 @@ def place(flag, env=os.environ):
     env = {**env, flag: '1'}
     s = slots(env)
     lo, top = room(s)
+    b0 = b0_place(env)
     for f, _ in FEATURES:
         if not env.get(f):
             continue
         n_dm, n_pm = size(f)
+        if f in b0:                         # its code in B0, its data at the top of what is left
+            dm = top - cost_in(f, env)
+            if dm < lo:
+                raise SystemExit(f"{f}'s data ({n_dm} words) does not fit beside {s} NAM slots: {dm:#x} < {lo:#x}")
+            if f == flag:
+                return dm, b0[f]
+            top = dm
+            continue
         pm = pm_at(top) - n_pm - (n_pm & 1)
         dm = nw(pm) - n_dm
         if dm < lo:
@@ -140,6 +177,7 @@ CTRL_DM_LO = 0x324ce6                   # nam_multi's ddr2_to, checked by tests/
 CTRL_PM_LO = -(-CTRL_DM_LO * 2 // 3) + (-(-CTRL_DM_LO * 2 // 3) & 1)
 CTRL_PM_HI = nam_multi.DDR2_END * 2 // 3 // 2 * 2
 DDR2_ISA = (0x200000, 0x600000)          # the normal-word logical addresses that are 48-bit ISA in DDR2
+COLD_DDR2 = CTRL_PM_HI - (B0[1] - B0[0])  # HX_COLD_MOVE's copy of the run: the top of the room (even: both ends are)
 
 
 def ddr2_ldr(addr, words):
@@ -180,9 +218,11 @@ def ctrl_place(flag, env=os.environ):
     for f, _ in FEATURES:
         if not env.get(f):
             continue
+        n = ctrl_size(f)
+        if env.get(COLD) and at + n > COLD_DDR2:
+            raise SystemExit(f"{f}'s control code reaches HX_COLD_MOVE's copy in DDR2 ({at + n:#x} > {COLD_DDR2:#x})")
         if f == flag:
             return at
-        n = ctrl_size(f)
         at += n + (n & 1)
     raise KeyError(flag)
 

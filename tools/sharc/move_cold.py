@@ -30,55 +30,7 @@ sys.path[:0] = [p for p in (_HERE, os.path.dirname(_HERE)) if p not in sys.path]
 import sasm  # noqa: E402
 import visa_dis as vd  # noqa: E402
 
-SPAN = (0x8c462, 0x8c5b1)
-HEX = re.compile(r'0x[0-9a-f]+')
-BRANCH = re.compile(r'^(CALL \(PC, |CJUMP )(0x[0-9a-f]+)\)?( \(DB\))?$')
-
-
-def _in(v, span=SPAN):
-    return span[0] <= v <= span[1]
-
-
-def sites(img, span=SPAN):
-    """{site: target} for every instruction outside span naming an address in it; raises on any reference that isn't a 48-bit
-    CALL (PC, x) or CJUMP x in VISA code, or that sits in ISA code or data."""
-    bad, out = [], {}
-    for a, w in img.pm.items():
-        if not _in(a, span) and any(_in(int(h, 16), span) for h in HEX.findall(vd.isa_text(w, a) or '')):
-            bad.append((a, vd.isa_text(w, a)))
-    for a, v in img.dm.items():
-        if _in(v, span) or _in(v & 0xffffff, span):
-            bad.append((a, f'data {v:#x}'))
-    keys = sorted(img.sw)
-    runs = []
-    for k in keys:
-        if runs and k == runs[-1][1] + 1:
-            runs[-1][1] = k
-        else:
-            runs.append([k, k])
-    for s, e in runs:
-        a = s
-        while a <= e:
-            try:
-                d = vd.decode(img.sw, a)
-            except Exception:
-                a += 1
-                continue
-            hits = [int(h, 16) for h in HEX.findall(d.text) if _in(int(h, 16), span)]
-            if hits:
-                m = BRANCH.match(d.text)
-                if not m or len(d.parcels) != 3:
-                    bad.append((a, d.text))
-                else:
-                    out[a] = int(m.group(2), 16)
-            a += max(1, len(d.parcels))
-    if bad:
-        raise SystemExit('move_cold: references it cannot re-aim: ' + '; '.join(f'{a:#x} {t}' for a, t in bad[:10]))
-    return out
-
-
-def entries(site_map):
-    return sorted(set(site_map.values()))
+from patch_coldmove import SPAN, HEX, sites, entries, copy_words, aimed, _in  # noqa: E402,F401  (shared with the real move)
 
 
 def asm(img, span=SPAN):
@@ -182,24 +134,6 @@ def _abs_word(text):
     return next(w for w in sasm.encode(text) if w >> 40 == 0x06)
 
 
-def copy_words(img, new, span=SPAN):
-    """The run's words for address new: absolute addresses inside the run moved; checked to disassemble as the old text with
-    every address inside the run moved by new - span[0]."""
-    d = new - span[0]
-    shift = lambda t: HEX.sub(lambda m: f'{int(m.group(0), 16) + d:#x}' if _in(int(m.group(0), 16), span) else m.group(0), t)
-    out = []
-    for a in range(span[0], span[1] + 1):
-        w, t = img.pm[a], vd.isa_text(img.pm[a], a) or '??'
-        assert not t.startswith('??'), f'{a:#x} does not decode'
-        if '(PC' not in t and any(_in(int(h, 16), span) for h in HEX.findall(t)):
-            assert _in(w & 0xffffff, span), f'{a:#x} {t}: its address is not the low 24 bits'
-            w = w & ~0xffffff | (w & 0xffffff) + d
-        got = vd.isa_text(w, new + a - span[0])
-        assert got == shift(t), f'{a:#x}: {t!r} copied reads {got!r}'
-        out.append(w)
-    return out
-
-
 def move_blocks(asm_text, syms):
     """LDR blocks for the move: the copy in DDR2, CALL ms_trap at every old address, every site re-aimed at its stub."""
     import block3
@@ -218,20 +152,8 @@ def move_blocks(asm_text, syms):
     out += pa.pack_init_l48(span[0], [trap] * (span[1] - span[0] + 1))
     sw = {}
     for a, t in sm.items():
-        p = [img.sw[a + i] for i in range(3)]
-        w = p[0] << 32 | p[1] << 16 | p[2]
-        stub = syms[f'MS_C{ents.index(t)}']
-        old = vd.decode(img.sw, a).text
-        if old.startswith('CALL (PC'):
-            w = w & ~0xffffff | (stub - a) & 0xffffff
-        else:
-            assert w & 0xffffff == t, f'{a:#x} {old}'
-            w = w & ~0xffffff | stub
-        for i, v in enumerate((w >> 32 & 0xffff, w >> 16 & 0xffff, w & 0xffff)):
+        for i, v in enumerate(aimed(img, a, t, syms[f'MS_C{ents.index(t)}'])):
             sw[a + i] = v
-        chk = dict(img.sw)
-        chk.update({a + i: sw[a + i] for i in range(3)})
-        assert vd.decode(chk, a).text == old.replace(f'{t:#x}', f'{stub:#x}'), (hex(a), old, vd.decode(chk, a).text)
     pairs = sorted({(a - vd.DDR_VISA) // 2 for a in sw})          # tag-10 words: parcels DDR_VISA + 2k (low half), + 2k + 1
     assert all(a >= vd.DDR_VISA for a in sw), 'sites in DDR2 VISA only'
     runs = []

@@ -348,7 +348,7 @@ passing another entry.
 Another **2,439 words run only at boot or on a preset load.** In DDR2 those would cost boot and load time (up to 3.5..4x in
 that code), never audio time. Together that is several times Block 3's ~500 free words, enough for a trial move.
 
-### Round 5: a trial move [built and checked offline, 2026-11-30, `HXtra_move_1` (md5 `72ac76d5…`); not yet run on the unit]
+### Round 5: a trial move [verified on unit, 2026-11-30, `HXtra_move_1` (md5 `72ac76d5…`), reference `HXtra_ref_1` (md5 `159f0d43…`)]
 
 **What moves.** Of round 4's never-called code, one contiguous run, `0x8c462..0x8c5b1`: 336 48-bit instructions (504 words),
 double-precision run-time routines (exponent and mantissa work). It starts after a delayed jump's two slots and ends on an
@@ -376,9 +376,30 @@ delayed jump's slots.)
   to its old text aimed at its stub; the stubs jump to the right copy addresses; no other internal ISA word differs from stock.
 - **Size:** Entry 2 was 8 KB over its 512 KiB with NAM's two slots, so this image has `HX_NAM_SLOTS=0`.
 
-**To run on the unit:** boot; the test presets (`tools/unit/testpresets.py`, with `gsg`); the user's 72 presets; GSG knob
-turns; tuner, snapshots, looper. Pass: no strays anywhere, GSG's loads and knob turns counted through the stubs with the amp
-still sounding right, and nothing else behaving differently.
+**On the unit** (RAM runs; counters read off the meter strip, a footswitch's hold set to Meters):
+
+| Step | Strays | Calls through the stubs (`0x8c4d1` / `0x8c51b` / `0x8c59e`) |
+| --- | --- | --- |
+| boot, 147 windows | 0 | 0 |
+| nine test presets (thru, both Poly, both loopers, delays and reverb, loop/gate/comp, A/B split) | 0 | 0 |
+| `gsg` loaded (Grammatico GSG amp and preamp) | 0 | 272 / 34 / 102 |
+| GSG Drive, Bass, Mid turned | 0 | +32 / +4 / +12 |
+| the user's 72 presets, two readings each (144) | 0 | no change |
+| tuner (Action + Page Right, CC 68), snapshots (CC 69), 1 Switch Looper CCs 67/60/61/63 | 0 | no change |
+
+- **The moved code runs from DDR2, and only where the static walk said:** the GSG's loads and knob turns, nothing else.
+  `0x8c46b` and `0x8c46c` were never called.
+- **Nothing entered the old run** in 1,300 windows (about 30 minutes) of boot, loads and control paths.
+- **The GSG sounds the same.** A 220 Hz sine at -20 dBFS into USB 5 (Input block on USB 5/6), USB 1/2 recorded: on both
+  images peak -34.25 dBFS, RMS -37.55..-37.57, harmonics 1..10 at -34.6, -62.7, -67.6, -73.4, -76.6, -86.9, -89.5, -90.7,
+  -101.6, -94.3 dB, the same to 0.1 dB, run for run (`study/tone56.py`). Through an empty preset the tone comes back at
+  -20.00 on both.
+- **Audio on this PC:** WDM-KS only. MME and DirectSound recorded a flat 1 LSB from the Stomp while WDM-KS worked.
+
+**What it means.** A run of internal code can move to DDR2 with every reference re-aimed, and the unit does not notice: the 504
+words at `0x8c462` are free in this image (here they hold the trap). A real move drops the trap and the counters and hands the
+words to Block 0's free space. The other ~1,750 never-run-after-boot words are mostly VISA (rounds 1-2) and start-up code;
+VISA code would have to be re-encoded as ISA to run from DDR2, or moved within VISA's own DDR2 space.
 
 ## Candidates, by words freed for the cost
 

@@ -6,6 +6,8 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 import json
 import re
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -75,6 +77,66 @@ def pytest_configure(config):
     worker = os.environ.get("PYTEST_XDIST_WORKER")
     if worker and not os.environ.get("HX_BUILD_DIR"):
         os.environ["HX_BUILD_DIR"] = str(Path(__file__).resolve().parent.parent / "build" / f"xdist-{worker}")
+
+
+WORKER_GB = 1.0         # a worker's private memory at its peak, a whole build included (measured 2026-12-01: heavy tests at -n 6 peaked
+                        # ~0.45 GB a worker, the largest process, a build, 1.25 GB)
+MAX_WORKERS = 12        # more was no faster on a 24-thread PC (the emulator-heavy files: 12 -> 30 s, 16 -> 32 s)
+
+
+def _idle_cpus(cpus):
+    """Logical CPUs idle over the last half second (all of them where it can't be measured)."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            def times():
+                i, k, u = (ctypes.c_ulonglong() for _ in range(3))
+                ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(i), ctypes.byref(k), ctypes.byref(u))
+                return i.value, k.value + u.value          # kernel time includes idle time
+            i0, t0 = times()
+            time.sleep(0.5)
+            i1, t1 = times()
+            return cpus * (i1 - i0) / max(t1 - t0, 1)
+        return max(cpus - os.getloadavg()[0], 0)
+    except Exception:
+        return cpus
+
+
+def _free_gb():
+    """Physical memory free now, in GB (None where it can't be read)."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + \
+                           [(n, ctypes.c_ulonglong) for n in ("total", "avail", "page_total", "page_avail",
+                                                               "virt_total", "virt_avail", "ext")]
+            s = Status()
+            s.length = ctypes.sizeof(s)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s))
+            return s.avail / 2**30
+        return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30
+    except (AttributeError, ValueError, OSError):
+        return None
+
+
+def pytest_xdist_auto_num_workers(config):
+    """pytest -n auto: as many workers as the PC can take now, so a run shares it with whatever else is going: the idle
+    logical CPUs but one, and the free memory at WORKER_GB a worker keeping 2 GB back, between 2 and MAX_WORKERS. HX_WORKERS=N
+    sets it."""
+    if os.environ.get("HX_WORKERS"):
+        return int(os.environ["HX_WORKERS"])
+    cpus = os.cpu_count() or 2
+    idle, free = _idle_cpus(cpus), _free_gb()
+    n = int(idle) - 1                                       # one idle CPU left for the rest of the PC
+    if free is not None:
+        n = min(n, int((free - 2) / WORKER_GB))
+    n = max(2, min(n, MAX_WORKERS))
+    sys.stderr.write(f"-n auto: {n} workers ({idle:.0f} of {cpus} CPUs idle"
+                     + (f", {free:.1f} GB free)\n" if free is not None else ")\n"))
+    return n
 
 
 HEAVY = Path(__file__).with_name("heavy.txt")

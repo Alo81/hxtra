@@ -3,8 +3,7 @@
 ## Now (keep this block current and the file under ~150 lines: the flow hook shows the first 150)
 
 **Current state**
-- Branch `ddr2-bench` in `F:/repos/hxtra-work/pagewt`: f3dba01 pushed; local on top: this note's restructure. Uncommitted:
-  `docs/superpowers/specs/2026-12-01-stereo-mixer-design.md` (awaiting the user's approval, then commit).
+- Branch `ddr2-bench` in `F:/repos/hxtra-work/pagewt`, pushed; the stereo-mixer design is committed and approved.
 - Worktrees: `pagewt` (work), `pagebuild` (detached, image builds), `spikewt`/`spikebuild` (mem-read spike, merged; can go).
 - Built and pushed today: the snapshot emulator and its `snapshot` fixture ([m4/snapshot-emulator.md](m4/snapshot-emulator.md)),
   `tools/unit/scenario.py` and `capture.py`, faster tests (HX_ZLEVEL=0, the heavy marker, `pytest -n auto`).
@@ -12,21 +11,22 @@
   `snapshots/.cache/build-e349f8e1.../image.hxf`), preset 78's edit buffer restored.
 
 **Work order**
-1. Panel MIDI ([features/panel-midi.md](features/panel-midi.md), Build plan), tested on the snapshot fixture. Base Channel =
-   setting id 9 (value at `0x2845eea8 + 0x28 * id`); where MIDI receive reads the channel is open (the stereo map needs it too).
+1. Panel MIDI ([features/panel-midi.md](features/panel-midi.md), Build plan), tested on the snapshot fixture. Found offline:
+   the receivers check the Base Channel (`GET_VALUE(9)` at `0x28d9ba3e`/`0x28d9bc02`) before MIDI receive, and the stock
+   global-CC switch `0x28d9b120(cc, v)` covers knobs, MODE, preset up/down, tuner, PAGE (see the note's Firmware findings).
 2. Stereo mode for both mixers with the Stadium-style mixer map
-   ([../superpowers/specs/2026-12-01-stereo-mixer-design.md](../superpowers/specs/2026-12-01-stereo-mixer-design.md)), after
-   its approval: then superpowers:writing-plans.
+   ([../superpowers/specs/2026-12-01-stereo-mixer-design.md](../superpowers/specs/2026-12-01-stereo-mixer-design.md), approved):
+   its plan (superpowers:writing-plans) next.
 3. The on-screen message when MIDI Learn learns or forgets.
 
 **Waiting on the user**
-1. Approve the stereo-mixer design (recommend: approve; the review's questions are folded in).
-2. Push 8f16de1 and this note's restructure (recommend: yes, doc-only).
-3. An HX Edit backup with a non-empty file 7 (Issue #2 below).
+1. An HX Edit backup with a non-empty file 7 (Issue #2 below).
 
 **Recent decisions (2026-12-01)**
 - Mixers: Off / Mono / Stereo switches, separate for Output and Input; each mode keeps its own settings; per-source balance (no
-  output balance); one MIDI map for both modes; balances have no mono partner in Learn.
+  output balance); one MIDI map for both modes; balances have no mono partner in Learn. Design approved: balance in 1 dB cut
+  steps; a CC while a mixer is Off sets its last mode silently; the mixer map stays on under Omni; an Input mode-switch click
+  is acceptable.
 - Snapshots stay local, never committed; the snapshot fixture comes before Panel MIDI.
 - Dev images pack at zlib level 0; `-n auto` sizes test workers to the idle CPUs and free memory.
 - The flow status hook points here from `F:/repos/hxtra/.claude/status-path` (not from the pagewt worktree: the user's choice).

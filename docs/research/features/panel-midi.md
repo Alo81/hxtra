@@ -98,6 +98,32 @@ FS4/FS5), 43–45 (no knobs 6–8).
 14. MIDI Learn and the fixed maps never conflict: CC 9, 11–20 and 37–42 are never learnable, whether the maps are On or Off,
     as the stock keeps CC 0–3, 32 and 49–81 for itself.
 
+## Firmware findings (2026-12-01, offline: Ghidra decompile and disassembly of 3.80)
+
+- **Where the channel is read.** Two receivers, `0x28d9b934` (port 0) and `0x28d9baf8` (port 1; they differ only in the
+  port number they pass on), handle a CC (`msg[4] == 3`) by reading the Base Channel, `GET_VALUE(9)` (`bl 0x28e1f844` at
+  `0x28d9ba3e` and `0x28d9bc02`, out buffer `sp+0x14`, value at `sp+0x18`). Then they compare it with the message's channel
+  byte `msg[0xc]` (0-based; 16 = Omni, which takes channels 0..14 only while the byte at `[0x28d9baec]` is set). On a match
+  they call MIDI receive `0x28d9b89c(msg + 4)`. Anything else is dropped, so `um_midi` only ever sees Base-channel CCs.
+  r4 holds `msg` at both calls: `msg[0xc]` channel, `msg[0xd]` CC, `msg[0xe]` value.
+  - **For the mixer map (channels 3..6):** wrap those two `GET_VALUE(9)` calls. The wrapper calls `GET_VALUE`, then, for a
+    CC on a mixer channel other than the Base Channel, applies the mixer CC. The stock code then drops it as before.
+    It runs under the receivers' lock `0x281ccb74`, as `um_midi` already does.
+  - **Omni (the user, 2026-12-01):** with the Base Channel at Omni every channel is the Base Channel, which would quiet the
+    mixer map under decision 13; instead the mixer map stays on for channels 3..6 under Omni (CC 11..20 have no stock use).
+- **MIDI receive** `0x28d9b89c`: CC 4..31, 33..48 and 82..127 go to the controller lookup `0x28dde408` (owned by `um_midi`
+  at `0x28d9b91a`), unless the byte at `ctx + 0x24b8` is set (stock Controller Assign learn: `0x28ddf6dc`). The rest go to
+  `0x28d9b120(cc, value)`, or, while learning, to `0x28dc5ce4("This CC# is reserved!", 2000)`.
+- **The stock global-CC switch** `0x28d9b120(cc, value)` is callable from `um_midi` for Panel MIDI (same task, same lock):
+  - CC 75..77 (case 0x4b..0x4d): Knobs 1..3, absolute, through the shown page's parameter. CC 38..40 = `0x28d9b120(75 + n, v)`.
+  - CC 71 (0x47): Footswitch Mode, setting 21 (0x15). Values 0..3 set it directly, 4 next, 5 previous. CC 37 = `0x28d9b120(71, v)`
+    if the setting's 0..3 order is Stomp, Scroll, Preset, Snapshot [hypothesis: the order is not checked].
+  - CC 72 (0x48): preset down below 64, up from 64 (CC 9 = 12/13). CC 68 (0x44): tuner toggle (CC 9 = 34). CC 81 (0x51): PAGE
+    (CC 9 = 5/6, value as stock). CC 73 (0x49): Play/Edit view `0x28d962d0`.
+  - CC 74 (0x4a): `0x28df024c` then `0x28df0430` [hypothesis: the save the 3.15 notes describe]. Testing CC 9 = 3 Save on the
+    unit writes to the card, so it needs the user's yes, or a test preset at 42C backwards.
+- **The on-screen message** (build item 3): `0x28dc5ce4(text, ms)` is the stock popup, e.g. "This CC# is reserved!" for 2000 ms.
+
 ## Build plan (next)
 
 1. **Panel MIDI** (`um_midi`, `src/m4/usb_monitor.s`; the setting in `mixer_page.SETTINGS`, page 2 slot 2):

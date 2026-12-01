@@ -1,6 +1,6 @@
 # Panel MIDI: MIDI driving the unit's physical controls (fork issue #2), a proposal
 
-Status: **a proposal, nothing built.** The user's direction (2026-12-01): take the Helix Stadium's MIDI map as the model and
+Status: **designed with the user, nothing built yet.** The user's direction (2026-12-01): take the Helix Stadium's MIDI map as the model and
 match it where the HX Stomp can. The CC tables below come from Line 6's manuals and release notes, read on 2026-12-01 (links
 per row group); they are documentation, not checked on a unit.
 
@@ -72,13 +72,12 @@ the Global channel:
 Not mapped: CC 7/8 (no XY on the HX Stomp), 36 (the HX Stomp has no toe switch input; its EXP jack takes a second pedal or
 FS4/FS5), 43–45 (no knobs 6–8).
 
-**Open questions for the user:**
-1. Values 35 and up of CC 9 for the HX Stomp's own buttons: fine, or a separate CC?
-2. Upper/Lower Knob as CC 41/42 (the Stadium's Knobs 4/5), absolute?
-3. CC 37 = 1 (Stomp B): Scroll mode, or ignore?
-4. Should the Mixer follow the Stadium's Matrix Mixer CCs (channels 3/4/5, Level 11–29, Pan, Mute, Solo) as an option beside
-   MIDI Learn? The HX Stomp mixer has no pan, mute or solo yet.
-5. Footswitch *holds* (long-press functions) by MIDI: the Stadium has none; wanted?
+**The user's answers (2026-12-01):**
+1. The HX Stomp-only buttons (VIEW, ACTION, knob presses) are CC 9 values 35 and up.
+2. CC 41/42 drive the Upper and Lower Knobs, absolute, after CC 38–40 for Knobs 1–3.
+3. CC 37 = 1 (Stomp B) picks Scroll mode.
+4. The Mixer gets a Stadium-style fixed CC map (per-channel, levels only) as an option beside MIDI Learn.
+5. Footswitch holds by MIDI: not decided.
 
 ## Not verified
 

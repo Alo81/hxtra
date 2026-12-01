@@ -43,9 +43,12 @@ STREAM_WRITE = 0x28dabd9c
 EMMC = {0x28da5354: 'eMMC read', 0x28da5708: 'eMMC write'}
 
 
+SNAPSHOTS = (os.environ.get('HX_SNAPSHOTS'), 'F:/repos/hxtra-work/snapshots', os.path.join(ROOT, '..', 'snapshots'))
+
+
 def snapshot_dir(name):
     """The snapshot DIR/name, or skip the test."""
-    for base in (os.environ.get('HX_SNAPSHOTS'), 'F:/repos/hxtra-work/snapshots', os.path.join(ROOT, '..', 'snapshots')):
+    for base in SNAPSHOTS:
         if base and os.path.exists(os.path.join(base, name, 'snapshot.json')):
             return os.path.join(base, name)
     pytest.skip(f'no snapshot {name} (tools/hx_memread.py snapshot; HX_SNAPSHOTS names their folder)')
@@ -58,10 +61,17 @@ class Snap:
         self.uc = unicorn.Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_THUMB | unicorn.UC_MODE_MCLASS)
         with open(os.path.join(path, 'snapshot.json')) as f:
             self.meta = json.load(f)
-        for r in self.meta['regions']:
-            self.uc.mem_map(r['base'], r['size'])
-            with open(os.path.join(path, r['file']), 'rb') as f:
-                self.uc.mem_write(r['base'], f.read())
+        import faulthandler
+        loud = faulthandler.is_enabled()
+        faulthandler.disable()      # unicorn's first write to a new map takes an access fault it handles; on Windows faulthandler prints it
+        try:
+            for r in self.meta['regions']:
+                self.uc.mem_map(r['base'], r['size'])
+                with open(os.path.join(path, r['file']), 'rb') as f:
+                    self.uc.mem_write(r['base'], f.read())
+        finally:
+            if loud:
+                faulthandler.enable()
         self.uc.mem_map(STACK_TOP - STACK_SIZE, 2 * STACK_SIZE)
         self.io = []                # (pc, 'r'/'w', address, size, value) of every peripheral access
         self.log = []               # (stub address, r0..r3) of every stub call
@@ -169,12 +179,50 @@ class Snap:
         return self.reg('r0')
 
 
+def cache_dir():
+    """Where images are unpacked: HX_SNAP_CACHE, else .cache in the snapshots' folder (Line 6's code and data, like them)."""
+    if os.environ.get('HX_SNAP_CACHE'):
+        return os.environ['HX_SNAP_CACHE']
+    base = next((b for b in SNAPSHOTS if b and os.path.isdir(b)), None)
+    if base is None:
+        pytest.skip('no snapshots folder to unpack images in (HX_SNAPSHOTS, HX_SNAP_CACHE)')
+    return os.path.join(base, '.cache')
+
+
+_EXTRACT = r"""
+import os, struct, sys
+sys.path.insert(0, sys.argv[1])
+import hxf_ram, patch_amp as pa
+hxf, out = sys.argv[2], sys.argv[3]
+for i, e in enumerate(hxf_ram.load(hxf)):
+    open(os.path.join(out, 'entry%d.bin' % i), 'wb').write(e)
+e0 = pa.get_entry_swapped(pa.load_l6ia_from_any(hxf)[0], 0)
+_, off, size, va, _ = pa._parse_e0_segments(e0)[-1]
+open(os.path.join(out, 'code.bin'), 'wb').write(struct.pack('<I', va) + bytes(e0[off:off + size]))
+open(os.path.join(out, 'done'), 'w').write('')
+"""
+
+
+def extracted(hxf):
+    """The folder of hxf's entries (entryN.bin, in the eMMC's form) and Entry 0's code segment (code.bin: u32 address, bytes),
+    unpacked once per image (by its md5) into cache_dir(). The unpacking runs in a child process: decompressing an image costs ~1 GB
+    of memory that a process does not give back, which every pytest worker would otherwise hold."""
+    import hashlib
+    import subprocess
+    import sys
+    md5 = hashlib.md5(open(hxf, 'rb').read()).hexdigest()
+    out = os.path.join(cache_dir(), md5)
+    if not os.path.exists(os.path.join(out, 'done')):
+        os.makedirs(out, exist_ok=True)
+        subprocess.run([sys.executable, '-c', _EXTRACT, os.path.join(ROOT, 'tools'), hxf, out], check=True,
+                       env={k: v for k, v in os.environ.items() if k != 'PYTHONPATH'})
+    return out
+
+
 def entry0_code(hxf):
     """(address, bytes) of the code segment (the last, 0x28d8fa80..) of an .hxf's Entry 0."""
-    import patch_amp as pa
-    e0 = pa.get_entry_swapped(pa.load_l6ia_from_any(hxf)[0], 0)
-    _, off, size, va, _ = pa._parse_e0_segments(e0)[-1]
-    return va, bytes(e0[off:off + size])
+    data = open(os.path.join(extracted(hxf), 'code.bin'), 'rb').read()
+    return struct.unpack_from('<I', data)[0], data[4:]
 
 
 def overlay(snap, ran_hxf, new_hxf):
@@ -198,19 +246,22 @@ def card(snap, hxf):
     """The eMMC's reads served from hxf's entries (as tools/hxf_ram.py puts them on the card): read(buf, sector, count) ->
     count * 512. Sectors outside every entry's partition read as zeros. snap.card_reads logs (sector, count)."""
     import hxf_ram
-    entries = hxf_ram.load(hxf)
+    folder = extracted(hxf)
     snap.card_reads = []
+
+    def sector_of(s):
+        i = next((i for i in range(len(hxf_ram.PAYLOAD)) if hxf_ram.PAYLOAD[i] <= s and
+                  (hxf_ram.PART_END[i] is None or s < hxf_ram.PART_END[i])), None)
+        if i is None:
+            return b''
+        with open(os.path.join(folder, 'entry%d.bin' % i), 'rb') as f:
+            f.seek((s - hxf_ram.PAYLOAD[i]) * hxf_ram.SECTOR)
+            return f.read(hxf_ram.SECTOR)
 
     def read(m):
         buf, sector, count = m.reg('r0'), m.reg('r1'), m.reg('r2')
         snap.card_reads.append((sector, count))
-        data = bytearray()
-        for s in range(sector, sector + count):
-            i = next((i for i in range(len(entries)) if hxf_ram.PAYLOAD[i] <= s and
-                      (hxf_ram.PART_END[i] is None or s < hxf_ram.PART_END[i])), None)
-            k = (s - hxf_ram.PAYLOAD[i]) * hxf_ram.SECTOR if i is not None else None
-            data += (entries[i][k:k + hxf_ram.SECTOR] if i is not None else b'').ljust(hxf_ram.SECTOR, b'\0')
-        m.write(buf, data)
+        m.write(buf, b''.join(sector_of(s).ljust(hxf_ram.SECTOR, b'\0') for s in range(sector, sector + count)))
         m.reg('r0', count * hxf_ram.SECTOR)
     snap.stub(0x28da5354, read)
 

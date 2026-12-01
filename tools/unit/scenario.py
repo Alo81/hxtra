@@ -70,7 +70,9 @@ class Unit:
         self.m = self.inp = self.midi = None
 
     def connect(self, timeout=240):
+        """Opens the session (closing one already open) once the screen mirror answers -> the seconds it took."""
         _usb()
+        self.close()
         t0 = time.monotonic()
         while True:
             try:
@@ -141,6 +143,69 @@ def sheet(shots, path, cols):
     img.save(path)
 
 
+def run(unit, steps, out, shots, log=print):
+    """Each step on unit (connected unless the first step is boot or up); each shot onto shots ([(label, rgb)]) and into out."""
+    for s in steps:
+        w = s.split()
+        op, args = w[0], w[1:]
+        note = ''
+        if op == 'boot':
+            note = boot(unit, *args)
+        elif op == 'up':
+            note = f'up after {unit.connect():.0f} s'
+        elif op in ('press', 'touch'):
+            getattr(unit.inp, op)(args[0])
+            time.sleep(SETTLE)
+        elif op == 'hold':
+            unit.inp.hold(args[0], float(args[1]) if len(args) > 1 else 1.5)
+            time.sleep(SETTLE)
+        elif op == 'turn':
+            unit.inp.turn(args[0], int(args[1]))
+            time.sleep(SETTLE)
+        elif op == 'cc':
+            unit.cc(*map(int, args))
+            time.sleep(SETTLE)
+        elif op == 'learn':
+            knob, rest = args[0], list(map(int, args[1:]))
+            unit.inp.send(*hi.keys(knob, hi.PRESS))
+            time.sleep(0.3)
+            unit.cc(*rest)
+            time.sleep(0.3)
+            unit.inp.send(*hi.keys(knob, hi.RELEASE))
+            time.sleep(SETTLE)
+        elif op == 'forget':
+            unit.inp.send(*hi.keys('action', hi.PRESS))
+            time.sleep(0.3)
+            unit.inp.press(args[0])
+            time.sleep(0.3)
+            unit.inp.send(*hi.keys('action', hi.RELEASE), *hi.keys('action', hi.RELEASED))
+            time.sleep(SETTLE)
+        elif op == 'exp':
+            unit.inp.send(hi.event(6, int(args[0]) - 1, struct.unpack('<i', struct.pack('<f', float(args[1])))[0]))
+            time.sleep(SETTLE)
+        elif op == 'wait':
+            time.sleep(float(args[0]))
+        elif op == 'shot':
+            time.sleep(0.3)
+            f = unit.frame()
+            if f is None:
+                note = 'NO FRAME'
+            else:
+                label = ' '.join(args) or str(len(shots) + 1)
+                shots.append((label, f))
+                with open(os.path.join(out, f'{len(shots):02d}_{label.replace(" ", "_")[:30]}.png'), 'wb') as fh:
+                    fh.write(hx_mirror.png(f))
+        else:
+            raise SystemExit(f'scenario: unknown step {s!r}')
+        if note:
+            log(f'{s}: {note}')
+
+
+def connects_itself(steps):
+    """Whether the first step opens the session itself (boot, up): then nothing connects before it, or USB opens twice."""
+    return bool(steps) and steps[0].split()[0] in ('boot', 'up')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('-f', '--file')
@@ -154,63 +219,10 @@ def main():
     out = os.path.join(a.out, a.name)
     os.makedirs(out, exist_ok=True)
     unit, shots, t0 = Unit(), [], time.monotonic()
-    if not steps or steps[0].split()[0] not in ('boot',):
+    if not connects_itself(steps):
         unit.connect(timeout=30)
     try:
-        for s in steps:
-            w = s.split()
-            op, args = w[0], w[1:]
-            note = ''
-            if op == 'boot':
-                note = boot(unit, *args)
-            elif op == 'up':
-                note = f'up after {unit.connect():.0f} s'
-            elif op in ('press', 'touch'):
-                getattr(unit.inp, op)(args[0])
-                time.sleep(SETTLE)
-            elif op == 'hold':
-                unit.inp.hold(args[0], float(args[1]) if len(args) > 1 else 1.5)
-                time.sleep(SETTLE)
-            elif op == 'turn':
-                unit.inp.turn(args[0], int(args[1]))
-                time.sleep(SETTLE)
-            elif op == 'cc':
-                unit.cc(*map(int, args))
-                time.sleep(SETTLE)
-            elif op == 'learn':
-                knob, rest = args[0], list(map(int, args[1:]))
-                unit.inp.send(*hi.keys(knob, hi.PRESS))
-                time.sleep(0.3)
-                unit.cc(*rest)
-                time.sleep(0.3)
-                unit.inp.send(*hi.keys(knob, hi.RELEASE))
-                time.sleep(SETTLE)
-            elif op == 'forget':
-                unit.inp.send(*hi.keys('action', hi.PRESS))
-                time.sleep(0.3)
-                unit.inp.press(args[0])
-                time.sleep(0.3)
-                unit.inp.send(*hi.keys('action', hi.RELEASE), *hi.keys('action', hi.RELEASED))
-                time.sleep(SETTLE)
-            elif op == 'exp':
-                unit.inp.send(hi.event(6, int(args[0]) - 1, struct.unpack('<i', struct.pack('<f', float(args[1])))[0]))
-                time.sleep(SETTLE)
-            elif op == 'wait':
-                time.sleep(float(args[0]))
-            elif op == 'shot':
-                time.sleep(0.3)
-                f = unit.frame()
-                if f is None:
-                    note = 'NO FRAME'
-                else:
-                    label = ' '.join(args) or str(len(shots) + 1)
-                    shots.append((label, f))
-                    with open(os.path.join(out, f'{len(shots):02d}_{label.replace(" ", "_")[:30]}.png'), 'wb') as fh:
-                        fh.write(hx_mirror.png(f))
-            else:
-                raise SystemExit(f'scenario: unknown step {s!r}')
-            if note:
-                print(f'{s}: {note}')
+        run(unit, steps, out, shots)
     finally:
         unit.close()
     if shots:

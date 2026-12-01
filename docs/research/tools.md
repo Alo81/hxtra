@@ -5,7 +5,8 @@ The repository's tools and the build switches. Status tags as in [conventions.md
 | Tool | Purpose |
 | --- | --- |
 | `build.py` | Whole pipeline. `HX_NAM_SLOTS` (3, 2, 1, 0) sets NAM's slots; unset, the most that leave Block 3 room for the DSP features on (`HX_GR=1`: two). Runs `tools/patch_comp.py` last. |
-| `tools/block3.py` | The Block 3 room each NAM slot count leaves, each DSP feature's cost and place in it. |
+| `tools/block3.py` | The Block 3 room each NAM slot count leaves, each DSP feature's cost and place in it; with `HX_COLD_MOVE=1`, the Block 0 words the move frees (`b0_place`). |
+| `tools/patch_coldmove.py` | `HX_COLD_MOVE=1`: a cold run of stock DSP code to DDR2, its sites re-aimed in place, the run cut from its stock block ([sharc/ddr2-speed.md](sharc/ddr2-speed.md), round 6). |
 | `tools/l6ia.py`, `tools/l6ia_verify.py`, `tools/hxf.py` | Container parse/rebuild/verify/pack. |
 | `tools/patch_amp.py` | Add models, IR titles, NAM's Model as a whole number (`model-int`), SHARC kernel, `--wrap-prim`. |
 | `tools/patch_menu.py` | The feature categories of Global Settings and the engine that builds in the features of `tools/features/`. |

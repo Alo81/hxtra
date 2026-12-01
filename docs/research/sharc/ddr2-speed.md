@@ -401,6 +401,38 @@ words at `0x8c462` are free in this image (here they hold the trap). A real move
 words to Block 0's free space. The other ~1,750 never-run-after-boot words are mostly VISA (rounds 1-2) and start-up code;
 VISA code would have to be re-encoded as ISA to run from DDR2, or moved within VISA's own DDR2 space.
 
+### Round 6: the move as a build option [verified on unit, 2026-11-30, `HXtra_cold_move_1` (md5 `6259fabd…`), reference `HXtra_cold_ref_1` (md5 `decab7e3…`)]
+
+`HX_COLD_MOVE=1` (`tools/patch_coldmove.py`, a build step before the DSP features) makes round 5's move without the trap or
+the counters:
+
+- **The copy** goes to the top of the DDR2 code room (`block3.COLD_DDR2`, `0x21a95a`); the features' DDR2 control code packs
+  under it, and `block3.ctrl_place` stops a build where the two would meet.
+- **The 245 sites** are rewritten inside the stock DDR2 blocks that load them (`write_in_place`): no new blocks.
+- **The run is cut out of its stock LDR block** (`cut_pm`: the tag-5 block at `0x8c2c1`, 5,052 instructions, split in two at
+  even counts, so one stock word stays loaded at each end). The copy's 2,028 bytes less the cut leave the move costing Entry 2
+  **24 bytes**. That matters more than the internal words: the full feature set (`build_img2.sh`'s) has about 250 bytes of
+  Entry 2 left, and a first version that kept the dead run in Entry 2 was 1,760 bytes over 512 KiB.
+- **`tools/block3.py`** puts the largest feature code that fits into the freed words (B0, 336 instructions), and only its data
+  in Block 3: with the GR meter on, its 289 instructions go to `0x8c462`, and its Block 3 cost drops from 585 words to 150.
+  So the GR meter now fits beside 3 NAM slots, alone or with the Metronome. `block3.inject` refuses Block 0 code in an image
+  without the move.
+- **`expand_sharc_blob0_buffer`** (both copies) used to patch fixed word indexes in Entry 2; the cut shifts them, so it now finds
+  its words by the VISA addresses they load (`_visa_word_index`; same indexes on stock).
+
+**On the unit**, the full feature set at 2 NAM slots, with and without the move (RAM runs):
+- All 14 test presets (now with `comps`: Deluxe, Kinky and LA Studio, one per core the GR meter wraps, meters on) load and read
+  back exactly; all 72 of the user's presets load and the unit answers after each.
+- **The tone fingerprints are the same on both images** (`study/cold_tone.sh`, -20 and -6 dBFS at 220 Hz into USB 5): thru
+  -20.00 / -6.00; GSG peak -34.26 / -34.25, RMS -37.59 both, harmonics identical to 0.1 dB, also after Drive, Bass and Mid
+  turns, which run the moved code; the three compressors -16.99 / -16.89 peak, RMS -20.62 / -20.50 on both, harmonics above the
+  noise floor within 0.4 dB.
+- The GR meter draws the same bar on both, and the DSP readout is the same (13/75), so the GR code runs from Block 0 at the same
+  cost.
+
+**Still open:** the 46 instructions left in B0 (too small for any feature's code; the FX Loop gate's 73 would fit if the GR
+meter is off, which `b0_place` already does); a web-page switch once the move has been on the unit for longer.
+
 ## Candidates, by words freed for the cost
 
 1. **NAM's cold code to DDR2** [hypothesis: not built; its loops are small, so they run from the cache]: 309 instructions (about 464 words) at the top of Block 3
@@ -437,6 +469,9 @@ VISA code would have to be re-encoded as ISA to run from DDR2, or moved within V
 
 ## Next
 
+- `HX_COLD_MOVE` (round 6) for wider use: more runs of the same kind (48-bit ISA, all references re-aimable), found with
+  `patch_coldmove.sites` over round 4's never-called entries, each cut from its stock block so the move stays nearly free in
+  Entry 2.
 - Build candidate 1 behind its own flag, check a model load's worst block with the DSP meter, and listen for a glitch at load.
 - Candidate 2 when the GR meter is next touched.
 - Candidate 6: hit counters on the rest of the safe-cold set (6,651 words), then move one confirmed-cold run as a trial.

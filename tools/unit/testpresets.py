@@ -42,6 +42,8 @@ PRESETS = {
     'split_ab': ('both paths: a block on each, A and B', [297], [287]),
     'gsg': ('Grammatico GSG amp and preamp (778, 779): the one static path into the run DDR2 round 5 moves (primitive 0x836)',
             [778, 779], []),
+    'comps': ('one compressor per core the GR meter wraps, its meter on: Deluxe (0x271a), Kinky (0x2710), LA Studio (0x2719)',
+              [(119, {'GRThickness': 2}), (476, {'GRThickness': 2}), (120, {'GRThickness': 2})], []),
 }
 
 
@@ -63,10 +65,14 @@ def block_for(ms, item):
     return b
 
 
-def build(name, ms, base):
+def build(name, ms, base, usb56=False):
+    """The preset; usb56: its Input block on USB 5/6 (a tone from the PC, tools/unit/tone.py), named NAME_usb56."""
     doc, a, b = PRESETS[name]
     sec = json.loads(json.dumps(base['preset']))
     grid = sec['0']['22']
+    if usb56:
+        grid[0]['20']['5'] = 6
+        name += '_usb56'
     for i in list(A_SLOTS) + list(B_SLOTS):
         grid[i] = {'19': 8, '20': None}
     for slots, items in ((A_SLOTS, a), (B_SLOTS, b)):
@@ -80,6 +86,7 @@ def main(argv):
     ap.add_argument('cmd', choices=('list', 'build'))
     ap.add_argument('names', nargs='*')
     ap.add_argument('--hxf', default=os.environ.get('HX_STOMP_HXF'), help='the firmware the unit runs (a built image)')
+    ap.add_argument('--usb56', action='store_true', help='Input block on USB 5/6; writes NAME_usb56.json')
     a = ap.parse_args(argv)
     if a.cmd == 'list':
         for k, (doc, pa, pb) in PRESETS.items():
@@ -88,8 +95,8 @@ def main(argv):
     ms = models.load(a.hxf)
     base = json.load(open(os.path.join(PRESETS_DIR, 'base.json'), encoding='utf-8'))
     for name in a.names or PRESETS:
-        out = build(name, ms, base)
-        path = os.path.join(PRESETS_DIR, name + '.json')
+        out = build(name, ms, base, a.usb56)
+        path = os.path.join(PRESETS_DIR, out['name'] + '.json')
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(out, f, indent=1)
             f.write('\n')

@@ -46,6 +46,9 @@ backwards: 42C (preset index 125), 42B, 42A, 41C... (the user, 2026-11-30).
 On 2026-11-30 all nine loaded on the unit and read back exactly: thru, poly, poly_pitch, looper_1sw, looper_shuffle,
 delays_reverb, nam_metronome (NAM twice, at most 2 slots), loop_gate_comp and split_ab. `models.py` builds 131 of the 142
 models in the user's presets exactly; copy a real block for the cab, IR, send and return variants it lists.
+Since then: gsg (the Grammatico GSG amp and preamp) and comps (one compressor per core the GR meter wraps, meters on); all
+eleven load and read back. `build NAME --usb56` writes NAME_usb56.json with the Input block on USB 5/6, for a tone from the PC
+(the WDM-KS recorder in DDR2 round 5 and 6, `docs/research/sharc/ddr2-speed.md`).
 
 ## Care
 

@@ -95,7 +95,7 @@ back the bottom half too; the layout and fonts (screenshots with HX_SCREEN_MIRRO
   [verified on unit: FS8 Function = Mixer, FS3 held, Main L shown; FS8 put back to Stomp 8.]
 - **MIDI**: the window is 38 CCs, the Input Mixer's levels last; a CC repaints Global Settings while it shows.
 
-## MIDI Learn [verified offline: emulated (tests/test_usb_monitor.py, tests/test_mixer_page.py); unit: see below]
+## MIDI Learn [verified on unit, 2026-12-01: learn, use, reboot, forget]
 
 The user's design (2026-11-30): hold a level's knob and send a CC; the assignments are global.
 
@@ -112,5 +112,7 @@ The user's design (2026-11-30): hold a level's knob and send a CC; the assignmen
 - **Storage:** HXtra's store (Globals file 7, `tools/features/hxtra_store.py`), record tag 2: 128 bytes, one a CC, the level's
   index in the window's order + 1 (0: none). Read on the first CC after the store has loaded; written after the next settings
   save job when it changed. A stock boot never reads it.
+- **On the unit** [verified on unit, 2026-12-01, `HXtra_learn_2.hxf` (md5 `959c8e1e…`, 54edc8c), RAM runs writing file 7's sectors only, the mixer Off, driven over USB input with `tools/unit/cc.py`]: on the Main L page, Knob 2 (A Right) held down and CC 20 = 127 sent set A Right to +12 dB; released, CC 20 = 64 set it to −24 dB (37 steps) and an unlearned CC 21 changed nothing. After a reboot, CC 20 = 127 set A Right to +12 dB with no learning. ACTION held and Knob 2 pressed: A Right kept +12 dB, no action panel opened, and CC 20 = 0 no longer moved it; after another reboot CC 20 still did nothing.
+- **A bug it found:** `HXtra_learn_1` came up without HXtra's USB commands (mirror and input refused, error -45, "no handler"). The Learn block emptied `usb_monitor.s`'s last literal pool, so `um_ctx` fell on an unaligned address, and `um_levels`' `stmia` there faults on the M4 (unicorn does not trap it). Fixed by aligning the words (54edc8c); `test_the_words_stm_and_ldm_take_are_aligned`.
 - **Not built:** Learn from the stock Global Settings sections (the Input Mixer's), feedback on screen when a CC is learned or
   forgotten, a "forget all", EXP 1/2 as a learn source.

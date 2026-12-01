@@ -465,7 +465,7 @@ Wham in three; none of the 65 light presets has a Poly model.
   the engine running. The slot composite (`0x600004`, one per block slot, 16 in the root graph) holds 1-pole smoothers (`0x80`)
   and mixers (`0x2391`), but no member a Poly instance could find from its own record.
 
-**Poly Idle (`HX_POLY_IDLE`, experimental, in progress).** The user wants, as an option (default off), the engine idled while its
+**Poly Idle (`HX_POLY_IDLE`, experimental).** The user wants, as an option (default off), the engine idled while its
 block is bypassed, with a short warm-up on enable accepted. Since only the M4 knows the bypass, the M4 sends a flag (an Output
 Mixer level code on USB Input Trim, `patch_usbmon.poly_code`, crosspoint 40) when every Poly-engine block in the preset is
 bypassed, and `io_mix.asm`'s `ENTRY_9C4E`, on `0x9c4e`'s registry entry, then sets the countdown to 1 before each call: the
@@ -477,6 +477,17 @@ bisection images wait for the next power-cycle (`HXtra_polybis_a`: the DSP side 
 The M4 side has since moved out of the LED task: `src/m4/poly_idle.s` now looks after each call of `0x28dfc0b4` (the M4's
 bypass setter, which sends the bypass to the DSP itself), so the flag goes from the same task and under the same locks as a
 stock send, with no delay (`HXtra_polyidle_3`).
+
+**Bisection and the fix, on the unit (2026-11-30):**
+- `HXtra_polybis_a` (md5 `781b1560…`, the DSP side alone, the flag set from boot, no M4 sends): no hang. With Poly Wham loaded,
+  idle 72..73% against 46%, on or bypassed, and bypass toggles work.
+- `HXtra_polybis_b` (md5 `0edb6c7e…`, the M4 sending from the LED task, the engine not wrapped): **hung** about 3 s after the
+  bypass, as before. So `PARAM_SEND` from the LED task's tick hangs the M4 by itself, whatever the DSP does with the value.
+- `HXtra_polyidle_3` (md5 `ac127513…`, the send after `0x28dfc0b4`; test images idle without reading the setting): Poly Wham
+  on, flag 0, idle 46%; bypassed, flag 1 within 3 s, idle 72.8..73.3%; on again, flag 0 at once, idle 45%, the countdown
+  running. Tone into USB 5 (-20 dBFS, 220 Hz): Poly Wham's octave (-26.6 dB at the 2nd harmonic, peak -26.64, RMS -29.66) is
+  the same before the bypass, right after the enable and 5 s later; bypassed, the dry tone. A preset loaded with its Poly block
+  bypassed sets the flag (idle 73.5%), and loading thru or a preset with Poly on clears it. USB answered throughout.
 
 ## Candidates, by words freed for the cost
 
@@ -514,7 +525,8 @@ stock send, with no delay (`HXtra_polyidle_3`).
 
 ## Next
 
-- Poly Idle (round 7): find what hung the first image (the bisection images), then put it on the unit for a while.
+- Poly Idle (round 7): verified on the unit; use it for a while before a web-page switch. Gains a lot for presets with a
+  bypassed Poly block (about 27 points of idle).
 - `HX_COLD_MOVE` (round 6) for wider use: more runs of the same kind (48-bit ISA, all references re-aimable), found with
   `patch_coldmove.sites` over round 4's never-called entries, each cut from its stock block so the move stays nearly free in
   Entry 2.

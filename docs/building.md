@@ -51,7 +51,7 @@ To add features, set their switches (the [features page](https://wisemandenny.gi
 | [Metronome](https://wisemandenny.github.io/hxtra/web/features.html#metronome) | `HX_CLICK=1` |
 | [USB & Send Routing](https://wisemandenny.github.io/hxtra/web/features.html#usb-monitoring) | `HX_USB_MONITOR=1` |
 | [Compressor Gain Reduction Meter](https://wisemandenny.github.io/hxtra/web/features.html#gr-meter) | `HX_GR=1` |
-| Poly Idle (in progress, do not use yet: its first unit test hung the unit; not on the web page; needs `HX_USB_MONITOR=1` and `HX_IO_MIX=1`): Global Settings > Poly Idle > Bypassed Poly at Idle stops the Poly engine's pitch analysis (about 27% of the DSP) while every Poly Wham, Pitch, Capo, Detune, 12-string or Sustain block is bypassed ([research](research/sharc/ddr2-speed.md)) | `HX_POLY_IDLE=1` |
+| Poly Idle (experimental, not on the web page; needs `HX_USB_MONITOR=1` and `HX_IO_MIX=1`): Global Settings > Poly Idle > Bypassed Poly at Idle stops the Poly engine's pitch analysis (about 27% of the DSP) while every Poly Wham, Pitch, Capo, Detune, 12-string or Sustain block is bypassed ([research](research/sharc/ddr2-speed.md)) | `HX_POLY_IDLE=1` |
 | Cold code move (experimental, not on the web page): frees Block 0 room for the DSP features, e.g. the GR meter beside 3 NAM slots ([research](research/sharc/ddr2-speed.md)) | `HX_COLD_MOVE=1` |
 | [NAM A2 Lite](https://wisemandenny.github.io/hxtra/web/features.html#nam-a2-lite) | `HX_NAM_SLOTS=3`, `2`, `1`, `0` (off); unset, the most that fit |
 | [Boot screen](#boot-screen) | `--splash`, `--splash-text` |

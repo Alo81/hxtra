@@ -103,10 +103,9 @@ to DDR2 for free; busy background code can't. Next:
    three), none of the 65 light ones does, and on the unit any Poly block, **bypassed or not**, adds about 27 points of
    background (Wham, Pitch 34%, Downtune 31%, empty preset 7%; ddr2-speed.md round 7). Wanted by the user as an
    option (default off): idle a bypassed Poly block's engine. Built as `HX_POLY_IDLE` (Global Settings > Poly Idle), the
-   engine kept running but its analysis frames held. **The first unit run hung the unit** (USB stopped answering about 200 ms
-   after a bypass, when the M4 sent the flag from the LED task). Needs a power-cycle, then: the bisection images
-   (`HXtra_polybis_a`, DSP side alone; `HXtra_polybis_b`, M4 send alone) and `HXtra_polyidle_3`, which sends from the stock
-   bypass path instead.
+   engine kept running but its analysis frames held. **Verified on the unit** (`HXtra_polyidle_3`): bypassed, idle 46% ->
+   73%; enabled again, the same sound at once. The first version hung the unit because it sent from the LED task's tick
+   (bisected: that send alone hangs the M4); it now sends after the stock bypass setter. Next: a web-page switch after use.
 4. Deway's USB timeouts with 21% idle left: the scheduler's task priorities.
 5. Candidates in the note's list (NAM's cold code, our own once-a-block code, stock primitives with short loops).
 
@@ -123,6 +122,11 @@ MIDI controller can work the panel.
   two calls, move the levels assigned to the pedal, then call the stock dispatcher so block assignments still work.
 - **MIDI Learn** (the user's design: hold a level's knob press and send a CC; global) generalises to the pedals: while a level's
   knob is held, the next CC **or pedal movement** binds to it.
+- **The user accepted the Globals file 7 plan and its implications (2026-11-30)**, below; before building on it: the static check
+  of the stock opens, then a RAM-run unit test (write, power-cycle, read, stock boot, read), which writes the unit's flash and so
+  needs the user's yes first.
+- **Phones:** with the mixer Off the phones are stock; only with it On do they take their own (Headphones) level (the user, 2026-11-30;
+  `io_mix.asm` skips every row while `X_ON` is 0).
 - **Where assignments can live** (also the Input Mixer's levels, which must not stay in bits 24..30). The user's rules: safe if
   the unit goes back to stock, survives a power-cycle; a file of the fork's own is acceptable only if safe and explained first.
   - The Globals store (eMMC sector `0x1ee13`) has **8 files of 20 sectors** (10 KiB; two ping-pong copies of about 5 KiB each,

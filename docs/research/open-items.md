@@ -46,13 +46,18 @@ Design and findings: [features/io-mixer.md](features/io-mixer.md), [features/mix
 1. The MIDI CC window. **Answered (2026-11-30): no fixed window.** Leave the levels unmapped and let the user map CCs
    themselves with a "MIDI Learn" style function, saved with the device; use the firmware's own MIDI mapping if it can carry
    the mixer's levels. To research: how stock MIDI/controller assignments are stored and whether a virtual ID can be a target.
+   The user's details (2026-11-30): assignments are **global**; Learn starts by **holding the level's knob press and sending
+   a CC**.
 2. Input Mixer levels are stored in bits 24..30 of containers 114, 115, 116, 132, 63, 74, 78, 101. **Answered (2026-11-30):
-   not accepted; find another place** for them.
-3. Remove the phones-mode option (mode 1)?
+   not accepted; find another place** for them. It must be safe if the unit goes back to stock firmware and survive a
+   power-cycle; per-preset storage (e.g. on the Input block) is acceptable; a file of the fork's own on the unit only once its
+   safety is explained to the user.
+3. ~~Remove the phones-mode option (mode 1)?~~ **Yes, remove it** (the user, 2026-11-30).
 4. Coordinate with upstream's Phones block PR #224.
 5. Merge plan: what goes upstream from `io-mixer-page`, and in what pieces. The widened virtual IDs (`io-mixer-ids`, 0xcc..0x17d)
    need review first; everything builds on them.
-6. EXP 1/2 driving mixer levels: feasible (they reach the same controller dispatch, `0x28dde408`; io-mixer.md). Wanted?
+6. EXP 1/2 driving mixer levels: feasible (they reach the same controller dispatch, `0x28dde408`; io-mixer.md). **Wanted**
+   (the user, 2026-11-30).
 
 **Unit checks still to do**
 - **A stuck-levels state.** Seen once: every level change was ignored by the DSP until a reboot. Not reproduced. Next time,
@@ -94,14 +99,23 @@ to DDR2 for free; busy background code can't. Next:
    the GR meter's code in the freed words, so GR fits beside 3 NAM slots. Same audio and GR meter as without it on the unit
    (`HXtra_cold_move_1` vs `HXtra_cold_ref_1`), 14 test presets and 72 user presets load. Next: more runs like it; the VISA
    cold code needs re-encoding or VISA DDR2; a web-page switch later.
-3. Find the background task in the six non-Poly presets that carry 31..37% ("Thumpa", "Cyc", "B", "buke", "BASS").
+3. Done (2026-11-30): they are not non-Poly. All eight heavy presets hold a Poly model (Downtune 574 in five, Wham 575 in
+   three), none of the 65 light ones does, and on the unit any Poly block, **bypassed or not**, adds about 27 points of
+   background (Wham, Pitch 34%, Downtune 31%, empty preset 7%; ddr2-speed.md round 7). Next, wanted by the user as an
+   option (default off): idle a bypassed Poly block's engine, a short warm-up on enable accepted.
 4. Deway's USB timeouts with 21% idle left: the scheduler's task priorities.
 5. Candidates in the note's list (NAM's cold code, our own once-a-block code, stock primitives with short loops).
+
+## Issue #2 (next after DDR2)
+
+The user's scope (2026-11-30): MIDI for the fork's features (mixer levels, Metronome, FX Loop gate, GR meter, USB routing), and
+MIDI mapped to the unit's **physical controls**: knob turns and presses, switches ("left knob turn", "left knob press"), so a
+MIDI controller can work the panel.
 
 ## Test presets
 
 A standard set for benches and QA, loaded into the edit buffer from files; any that must live on the unit go from the last bank
-backwards (42C, 42B, ...). Blocks from `tools/unit/models.py` (the firmware's own model table and parameter records; 131 of the
+backwards (42C, 42B, ...), which the user allows without asking (2026-11-30). Blocks from `tools/unit/models.py` (the firmware's own model table and parameter records; 131 of the
 142 models in the user's presets come out exactly as stored, the rest are listed there). Built by `tools/unit/testpresets.py`;
 nine load and read back exactly (2026-11-30): thru, both Poly engines, both loopers, long delays and reverb, NAM x2 and the
 Metronome, FX Loop + Noise Gate + compressor, and an A/B split. Still to add: the heaviest-DSP preset, routing beyond A/B

@@ -5,7 +5,9 @@ Input Sidechain's key all hear the mix.
 
 src/sharc/io_mix.asm wraps the jack readers (tools/patch_usbmon.py); src/m4/usb_monitor.s sends On and each level as level codes
 (patch_usbmon.input_code, input_on_code) with the Output Mixer's, on each send of path A's destination and again on a turn.
-Built with HX_IO_MIX, from a checkout only (WEB False). docs/research/features/io-mixer.md, "Input Mixer"."""
+Built with HX_IO_MIX, from a checkout only (WEB False). On is a main-store field; the levels are bytes of HXtra's own store
+(tools/features/hxtra_store.py, which HX_IO_MIX builds in; tools/setting_ids.py STORE and MOVED). docs/research/features/io-mixer.md,
+"Input Mixer"."""
 from features import Setting
 from features.output_mixer import STEP_0DB, level
 

@@ -51,7 +51,8 @@ Design and findings: [features/io-mixer.md](features/io-mixer.md), [features/mix
 2. Input Mixer levels are stored in bits 24..30 of containers 114, 115, 116, 132, 63, 74, 78, 101. **Answered (2026-11-30):
    not accepted; find another place** for them. It must be safe if the unit goes back to stock firmware and survive a
    power-cycle; per-preset storage (e.g. on the Input block) is acceptable; a file of the fork's own on the unit only once its
-   safety is explained to the user.
+   safety is explained to the user. **Done (2026-12-01):** the levels are bytes of HXtra's store (Globals file 7, `HX_STORE`,
+   built in with `HX_IO_MIX`); the old bits are read until the first change copies them over (`setting_ids.MOVED`).
 3. ~~Remove the phones-mode option (mode 1)?~~ **Yes, remove it** (the user, 2026-11-30). **Done** (io_mix.asm: X_PHM gone, crosspoint 24 ignored; offline tests only, nothing on the M4 ever sent it).
 4. Coordinate with upstream's Phones block PR #224.
 5. Merge plan: what goes upstream from `io-mixer-page`, and in what pieces. The widened virtual IDs (`io-mixer-ids`, 0xcc..0x17d)

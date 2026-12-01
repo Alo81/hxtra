@@ -4,7 +4,7 @@ HXtra finds it again (user decision 2026-11-30; docs/research/m4/settings.md). s
 tagged records (TAGS), loaded in the boot task after the stock settings and written after a settings save job when a put
 changed them. Features call hs_get(tag, buf, size) -> length or -1, and hs_put(tag, data, length) -> 0 or -1 (the module's
 symbols: p.modules[MODULE]). Not on the web page until a feature that uses it is."""
-FLAG = ('HX_STORE',)                # a feature that keeps data here adds its flag
+FLAG = ('HX_STORE', 'HX_IO_MIX')    # a feature that keeps data here adds its flag (the Input Mixer's levels: setting_ids.STORE)
 WEB = False
 ORDER = 30                          # before the features that call it
 MODULE = 'src/m4/hxtra_store.s'
@@ -14,7 +14,7 @@ MAX = 512                           # bytes of records (a file copy holds up to 
 BOOT_READ1, READ1 = 0x28e206f6, 0x28de9c8c                     # the boot's read of Globals file 1
 SAVE_JOB_LIT, SAVE_JOB = 0x28e1ef5c, 0x28e1ee69                # the settings save job's pointer
 SECTORS = (0x1ee13 + 0x14 * FILE, 0x1ee13 + 0x14 * (FILE + 1))  # file 7 on the eMMC: hxf_ram.py --writes 1ee9f-1eeb3
-TAGS = {}                           # tag: (feature, what): every tag a feature uses, one owner each
+TAGS = {1: ('virtual settings', 'the STORE fields of tools/setting_ids.py VIRTUAL, a byte each')}   # tag: (owner, what)
 
 
 def inc():
@@ -24,6 +24,6 @@ def inc():
 
 
 def apply(p):
-    m = p.module(MODULE, inc())
+    m = p.modules.get(MODULE) or p.module(MODULE, inc())    # the virtual settings engine may have built it first
     p.chain_bl(BOOT_READ1, READ1, after=m['hs_load'])
     p.chain_ptr(SAVE_JOB_LIT, SAVE_JOB, after=m['hs_save'])

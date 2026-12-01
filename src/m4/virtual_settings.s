@@ -4,6 +4,9 @@
 @ tools/patch_menu.py owns GET_VALUE, the limits getter, the class function and the long-label function for virt_get, virt_limits,
 @ virt_class and virt_label, and its HXtra turn and click caves enter virt_turn and virt_click. Features store through virt_set
 @ (hxtra.inc's hxtra_setting_set), as the stock setter refuses these IDs.
+@ A field of container STORE_CID (setting_ids.STORE) is a byte of HXtra's own store (src/m4/hxtra_store.s), tag VIRT_TAG's record,
+@ instead: a byte the record lacks or holds as 0xff reads the field's old place (VIRT_MOVED) or its default, and a store writes
+@ every STORE field's value into the record, so the first one after a move copies the old places.
 .syntax unified
 .thumb
 .include "virtual.inc"
@@ -272,7 +275,12 @@ mask:                               @ r0 entry -> r0 its field's mask, in place
     bx lr
 
 value:                              @ r0 entry -> r0 its value: the default while the container is unset (no int, or a guard broken)
-    push {r4, r5, r6, lr}           @ or the field is above max
+.if STORE_COUNT                     @ or the field is above max
+    ldrb r1, [r0, #2]
+    cmp r1, #STORE_CID
+    beq.w svalue
+.endif
+    push {r4, r5, r6, lr}
     mov r4, r0
     bl record
     mov r5, r0
@@ -318,6 +326,11 @@ fill:                               @ r0 entry, r1 a 40-byte record: {0, ID, {in
     pop {r4, r5, r6, pc}
 
 store:                              @ r0 entry, r1 value: its field set in the container, an int from then on, and the store unsaved
+.if STORE_COUNT
+    ldrb r2, [r0, #2]
+    cmp r2, #STORE_CID
+    beq.w sstore
+.endif
     push {r4, r5, r6, lr}
     mov r4, r0
     mov r5, r1
@@ -406,7 +419,121 @@ defaults:                           @ r0 container -> r0 every field's default i
     pop {r4, r5}
     bx lr
 
+.if STORE_COUNT
+svalue:                             @ r0 a STORE entry -> r0 its value: its byte, else its old place's value, else its default
+    push {r4, lr}
+    sub sp, #STORE_BYTES
+    mov r4, r0
+    mov r0, sp
+    bl sread
+    ldrb r1, [r4, #3]               @ its byte
+    cmp r1, r0
+    bhs 2f                          @ past the record
+    mov r2, sp
+    ldrb r0, [r2, r1]
+    cmp r0, #0xff
+    beq 2f
+    ldrb r1, [r4, #5]
+    cmp r0, r1
+    bls 3f
+2:  mov r0, r4
+    bl moved_value
+3:  add sp, #STORE_BYTES
+    pop {r4, pc}
+
+moved_value:                        @ r0 a STORE entry -> r0 the value at its old place (VIRT_MOVED), or its default
+    push {r4, lr}
+    mov r4, r0
+.if MOVED_COUNT
+    ldrh r0, [r4]
+    adr.w r1, moved
+    movs r2, #MOVED_COUNT
+1:  ldrh r3, [r1]
+    cmp r3, r0
+    beq 2f
+    adds r1, #ENTRY
+    subs r2, #1
+    bne 1b
+.endif
+    ldrb r0, [r4, #6]
+    pop {r4, pc}
+.if MOVED_COUNT
+2:  mov r0, r1                      @ a container's entry: value reads its record
+    bl value
+    pop {r4, pc}
+.endif
+
+sread:                              @ r0 a STORE_BYTES buffer -> the record in it, 0xff past its end; r0 its length (0: none)
+    push {r4, lr}
+    mov r4, r0
+    movs r1, #0xff
+    movs r2, #STORE_BYTES
+1:  subs r2, #1
+    strb r1, [r4, r2]
+    bne 1b
+    movs r0, #VIRT_TAG
+    mov r1, r4
+    movs r2, #STORE_BYTES
+    ldr r12, =HS_GET
+    blx r12
+    cmp r0, #0
+    it lt
+    movlt r0, #0
+    cmp r0, #STORE_BYTES
+    it hi
+    movhi r0, #STORE_BYTES
+    pop {r4, pc}
+
+sstore:                             @ r0 a STORE entry, r1 value: the record rewritten with every STORE field's value and this one
+    push {r4-r8, lr}
+    sub sp, #STORE_BYTES
+    mov r4, r0
+    mov r5, r1
+    ldr r0, =STORE_LOCK
+    ldr r3, =MUTEX_LOCK
+    blx r3
+    mov r0, sp
+    bl sread
+    mov r6, r0
+    adr.w r7, table
+    movw r8, #VIRT_COUNT * ENTRY
+    add r8, r7
+1:  cmp r7, r8
+    bhs 3f
+    ldrb r0, [r7, #2]
+    cmp r0, #STORE_CID
+    bne 2f
+    mov r0, r7
+    bl value
+    ldrb r1, [r7, #3]
+    mov r2, sp
+    strb r0, [r2, r1]
+2:  adds r7, #ENTRY
+    b 1b
+3:  ldrb r1, [r4, #3]
+    mov r2, sp
+    strb r5, [r2, r1]
+    movs r2, #STORE_END
+    cmp r6, r2
+    it hi
+    movhi r2, r6                    @ a longer record keeps its bytes past ours (another build's fields)
+    movs r0, #VIRT_TAG
+    mov r1, sp
+    ldr r12, =HS_PUT
+    blx r12
+    ldr r0, =STORE_LOCK
+    ldr r3, =MUTEX_UNLOCK
+    blx r3
+    add sp, #STORE_BYTES
+    pop {r4-r8, pc}
+.endif
+
 .ltorg
+.p2align 2
+.if MOVED_COUNT
+moved:
+    VIRT_MOVED
+.endif
 .p2align 2
 table:
     VIRT_TABLE

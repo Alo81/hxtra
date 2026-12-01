@@ -107,15 +107,16 @@ def test_virtual_inc_lists_the_table_and_labels():
 
 CODE, TABLE, VIEW, DST, OUT, LIMITS = 0x28e60000, 0x28e70000, 0x28e71000, 0x28e72000, 0x28e73000, 0x28e74000
 GET_STOCK, LIMITS_STOCK, LABEL_STOCK, TRAMPOLINE, DELTA = 0x28d90000, 0x28d90100, 0x28d90200, 0x28e78000, 0x28e79000
+HS_GET, HS_PUT = 0x28d90300, 0x28d90400
 
 
-def assemble(virt=VIRT, packing=PACKING, stocks=None):
+def assemble(virt=VIRT, packing=PACKING, stocks=None, store=None):
     if not os.path.exists(m4asm.CLANG):
         pytest.skip('no clang')
     stocks = stocks or {'get': GET_STOCK, 'limits': LIMITS_STOCK, 'label': LABEL_STOCK}
     with tempfile.TemporaryDirectory() as d:
         for name, text in (('hxtra.inc', pm.hxtra_inc(MODS, setting_ids.by_name())),
-                           ('virtual.inc', pm.virtual_inc(virt, packing, stocks))):
+                           ('virtual.inc', pm.virtual_inc(virt, packing, stocks, store))):
             with open(os.path.join(d, name), 'w') as f:
                 f.write(text)
         return m4asm.assemble_module(os.path.join(pm.ROOT, 'src/m4/virtual_settings.s'), include=(d,))
@@ -124,9 +125,13 @@ def assemble(virt=VIRT, packing=PACKING, stocks=None):
 class Engine:
     """virtual_settings.s in unicorn: fake container records, a step that adds the delta, and the stock exits as stubs."""
 
-    def __init__(self, m4emu, virt=VIRT, packing=PACKING):
-        code, self.sym = assemble(virt, packing)
+    def __init__(self, m4emu, virt=VIRT, packing=PACKING, store=False):
+        code, self.sym = assemble(virt, packing, store={'get': HS_GET, 'put': HS_PUT} if store else None)
         self.m = m = m4emu.M4(code, CODE)
+        self.record, self.puts = None, []   # the store's tag-1 record (None: none), and each put's bytes
+        if store:
+            m.stub(HS_GET, self._get)
+            m.stub(HS_PUT, self._put)
         for cid in (105, 116):
             self.set(cid, 3, FLOAT_ONE)
         m.write(TABLE, struct.pack('<6H', 0xcc, 0xcd, 0x40, 0xce, 0xd0, pm.EMPTY_SLOT))     # pages 0 and 1
@@ -149,6 +154,21 @@ class Engine:
         lo, hi = m.u32(lim + 0x14), m.u32(lim + 0x1c)
         v = m.u32(cur + 4) + (delta - (1 << 32) if delta >> 31 else delta)
         m.write(out, struct.pack('<BxxxI', 2, max(lo, min(hi, v))))
+        m.reg('r0', 0)
+
+    def _get(self, m):
+        tag, buf, size = m.reg('r0'), m.reg('r1'), m.reg('r2')
+        assert tag == setting_ids.VIRT_TAG and size == setting_ids.STORE_BYTES
+        if self.record is None:
+            m.reg('r0', (1 << 32) - 1)
+            return
+        m.write(buf, self.record[:size])
+        m.reg('r0', len(self.record))
+
+    def _put(self, m):
+        assert m.reg('r0') == setting_ids.VIRT_TAG
+        self.record = m.read(m.reg('r1'), m.reg('r2'))
+        self.puts.append(self.record)
         m.reg('r0', 0)
 
     def va(self, sym):
@@ -316,6 +336,52 @@ def test_set_stores_a_field_clamps_to_max_and_refuses_other_ids(m4emu):
     e.m.call(e.va('virt_set'), 0xcc, 9)                 # above Position's max 4: max
     assert e.get(0xcc)[1] == (2, 4)
     assert e.m.call(e.va('virt_set'), 0xd0, 1) == (1 << 32) - 3 and e.m.call(e.va('virt_set'), 74, 1) == (1 << 32) - 3
+
+
+# fields in HXtra's store (setting_ids.STORE): 0x101 and 0x104 moved there from bits 24..30 of 114 and of guarded 132 (MOVED)
+S = setting_ids.STORE
+STORE_VIRT = [(0xcc, POS), (0x101, LEVEL), (0x104, LEVEL), (0x109, DIR)]
+STORE_PACKING = {0xcc: (105, 0, 3), 0x101: (S, 0, 7), 0x104: (S, 3, 7), 0x109: (S, 1, 1)}
+
+
+def test_store_fields_need_the_store_and_list_their_old_places():
+    with pytest.raises(SystemExit, match='need the store'):
+        pm.virtual_inc(STORE_VIRT, STORE_PACKING, {'get': 0, 'limits': 0, 'label': 0})
+    inc = pm.virtual_inc(STORE_VIRT, STORE_PACKING, {'get': 0, 'limits': 0, 'label': 0}, {'get': 0x28e61000, 'put': 0x28e61100})
+    lines = inc.splitlines()
+    for line in ('.equ HS_GET, 0x28e61001', '.equ HS_PUT, 0x28e61101', '.equ STORE_COUNT, 3', '.equ STORE_END, 4',
+                 '.equ MOVED_COUNT, 2', '.equ VIRT_COUNT, 5'):     # VIRT_COUNT: 132's guard, read before its old place
+        assert line in lines, line
+    moved = inc.split('.macro VIRT_MOVED\n')[1].split('.endm')[0].splitlines()
+    assert moved[2:4] == ['    .hword 0x104', '    .byte 132, 24, 7, 73, 61, 0']
+
+
+def test_store_fields_read_their_old_places_until_a_store(m4emu):
+    e = Engine(m4emu, STORE_VIRT, STORE_PACKING, store=True)
+    assert [e.get(v)[1] for v in (0x101, 0x104, 0x109)] == [(2, 61), (2, 61), (2, 0)], 'nothing anywhere: the defaults'
+    e.set(114, 2, 40 << 24 | 0x123)
+    e.set(132, 2, 12 << 24)                 # no guard: an earlier build's value, not the Input Mixer's
+    assert e.get(0x101)[1] == (2, 40) and e.get(0x104)[1] == (2, 61)
+    e.set(132, 2, GUARD | 12 << 24)
+    assert e.get(0x104)[1] == (2, 12)
+    assert e.m.call(e.va('virt_set'), 0x109, 1) == 0
+    assert e.puts == [bytes([40, 1, 0xff, 12])], 'the first store copies every old place'
+    assert e.container(114) == (2, 40 << 24 | 0x123) and e.container(132) == (2, GUARD | 12 << 24), 'old places untouched'
+    e.set(114, 2, 50 << 24)
+    assert e.get(0x101)[1] == (2, 40), 'the record wins from then on'
+    e.m.call(e.va('virt_set'), 0x101, 99)   # above max 73: max
+    assert e.record == bytes([73, 1, 0xff, 12]) and e.get(0x101)[1] == (2, 73)
+    assert e.container(105) == (3, FLOAT_ONE), 'a container field is not touched by a store field'
+
+
+def test_store_fields_keep_other_builds_bytes_and_skip_bad_ones(m4emu):
+    e = Engine(m4emu, STORE_VIRT, STORE_PACKING, store=True)
+    e.record = bytes([5, 0xff, 0xff, 100, 9, 9])     # 0x109 unset, 0x104 above max, bytes 4..5 another build's
+    assert e.get(0x101)[1] == (2, 5) and e.get(0x109)[1] == (2, 0) and e.get(0x104)[1] == (2, 61)
+    e.m.call(e.va('virt_set'), 0x101, 6)
+    assert e.record == bytes([6, 0, 0xff, 61, 9, 9])
+    e.record = bytes([7])                   # a short record: the rest from the old places or defaults
+    assert e.get(0x101)[1] == (2, 7) and e.get(0x104)[1] == (2, 61)
 
 
 SET_STUB, SETTER_CTX = 0x28e80000, 0x28400000

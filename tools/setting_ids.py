@@ -51,6 +51,15 @@ CONTAINERS = (*range(105, 117), 63, 74, 78, 101, 120, 132)    # the main-store r
 # (docs/research/features/io-mixer.md, "More containers"). [hypothesis] the Globals file load keeps all 24 bits: check on the unit.
 GUARD_BIT, GUARD_BITS, GUARD_VALUE = 21, 3, 5     # bits 21..23 = 0b101: no retired ID's earlier value has them
 GUARDED = (63, 74, 78, 101, 120, 132)
+# Container STORE is HXtra's own store (tools/features/hxtra_store.py, Globals file 7), not a settings record: the engine keeps one
+# byte a field there, in the record of tag VIRT_TAG, and a field's "first bit" is its byte (0..STORE_BYTES-1), at most 8 bits.
+# A byte the record does not have yet, or holds as 0xff, reads the field's MOVED place (when it has one) or its default; the first
+# store write of any STORE field fills every one of them from there, so a move keeps the values a unit had.
+STORE, STORE_BYTES, VIRT_TAG = 0, 32, 1
+MOVED = (   # (virtual ID, its container, first bit, bits) before it moved to STORE: those bits stay this ID's, read until the copy
+    (0x101, 114, 24, 7), (0x102, 115, 24, 7), (0x103, 116, 24, 7), (0x104, 132, 24, 7),
+    (0x105, 63, 24, 7), (0x106, 74, 24, 7), (0x107, 78, 24, 7), (0x108, 101, 24, 7),
+)
 
 VIRTUAL = (   # (virtual ID, container ID, first bit, bits, the '<feature>.<key>' using it or None, notes)
     # a container per feature, bits 0..23 only; a two-value setting takes 2 bits and a longer one 4, so either can grow
@@ -107,16 +116,16 @@ VIRTUAL = (   # (virtual ID, container ID, first bit, bits, the '<feature>.<key>
     (0xfe, 120, 14, 7, 'output_mixer.phones_r_b_r', ''),
     (0xff, 132, 0, 2, 'output_mixer.cc', ''),
     (0x100, 132, 2, 2, 'input_mixer.on', ''),
-    # the Input Mixer's levels: bits 24..30 of the mixers' containers, whose bits 0..23 are full (bit 31 stays clear, so the
-    # int is never negative) [hypothesis: the Globals file keeps them; if not, they read their defaults after a boot]
-    (0x101, 114, 24, 7, 'input_mixer.l_main_l', ''),
-    (0x102, 115, 24, 7, 'input_mixer.l_main_r', ''),
-    (0x103, 116, 24, 7, 'input_mixer.l_return_l', ''),
-    (0x104, 132, 24, 7, 'input_mixer.l_return_r', ''),
-    (0x105, 63, 24, 7, 'input_mixer.r_main_l', ''),
-    (0x106, 74, 24, 7, 'input_mixer.r_main_r', ''),
-    (0x107, 78, 24, 7, 'input_mixer.r_return_l', ''),
-    (0x108, 101, 24, 7, 'input_mixer.r_return_r', ''),
+    # the Input Mixer's levels: bytes 0..7 of the store's record (the user, 2026-11-30: not in the containers' bits 24..30,
+    # where they were until 2026-12-01: MOVED keeps those bits and reads them until the first store write copies them)
+    (0x101, STORE, 0, 7, 'input_mixer.l_main_l', ''),
+    (0x102, STORE, 1, 7, 'input_mixer.l_main_r', ''),
+    (0x103, STORE, 2, 7, 'input_mixer.l_return_l', ''),
+    (0x104, STORE, 3, 7, 'input_mixer.l_return_r', ''),
+    (0x105, STORE, 4, 7, 'input_mixer.r_main_l', ''),
+    (0x106, STORE, 5, 7, 'input_mixer.r_main_r', ''),
+    (0x107, STORE, 6, 7, 'input_mixer.r_return_l', ''),
+    (0x108, STORE, 7, 7, 'input_mixer.r_return_r', ''),
     (0x109, 132, 4, 7, 'output_mixer.main_l_level', "each output's own level: 132 below its guard, 120's bits 24..30, then usb_monitor's 112"),
     (0x10a, 132, 11, 7, 'output_mixer.main_r_level', ''),
     (0x10b, 120, 24, 7, 'output_mixer.send_l_level', ''),
@@ -139,10 +148,18 @@ def packing(entries=VIRTUAL):
 
 def virtual_problems(entries=VIRTUAL):
     """What is wrong with a VIRTUAL table: an ID out of range or listed twice, a field outside a container or over another."""
-    out, used = [], {}
+    stored = {e[0] for e in entries if e[1] == STORE}     # a moved ID's old bits stay its own
+    out, used = [], {(cid, b): vid for vid, cid, bit, bits in MOVED if vid in stored for b in range(bit, bit + bits)}
     for vid, cid, bit, bits, name, _ in entries:
         if vid not in VIRTUAL_IDS:
             out.append(f'{vid:#x} is not a virtual ID ({VIRTUAL_IDS.start:#x}..{VIRTUAL_IDS.stop - 1:#x})')
+        if cid == STORE:
+            if not (0 <= bit < STORE_BYTES and 1 <= bits <= 8):
+                out.append(f'{vid:#x}: a store field is a byte 0..{STORE_BYTES - 1} of at most 8 bits, not byte {bit} of {bits}')
+            if (STORE, bit) in used:
+                out.append(f'{vid:#x}: store byte {bit} is also {used[STORE, bit]:#x}\'s')
+            used[STORE, bit] = vid
+            continue
         if cid not in CONTAINERS:
             out.append(f'{vid:#x}: {cid} is not a container (105..116, or a guarded one: {", ".join(map(str, GUARDED))})')
         if cid in GUARDED and bit + bits > GUARD_BIT and bit < GUARD_BIT + GUARD_BITS:
@@ -150,7 +167,7 @@ def virtual_problems(entries=VIRTUAL):
         if not (bits >= 1 and bit >= 0 and bit + bits <= 32):
             out.append(f'{vid:#x}: bits {bit}..{bit + bits - 1} are not in a 32-bit record')
         for b in range(bit, bit + bits):
-            if (cid, b) in used:
+            if (cid, b) in used and used[cid, b] != vid:
                 out.append(f'{vid:#x}: bit {b} of {cid} is also {used[cid, b]:#x}\'s')
                 break
             used[cid, b] = vid

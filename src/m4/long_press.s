@@ -7,7 +7,7 @@
 .syntax unified
 .thumb
 .include "hxtra.inc"
-.include "lp_mixer.inc"            @ MIXER_CAT: the Mixer page's Global Settings category, 0 without it
+.include "lp_mixer.inc"            @ MIXER_CAT: the Mixer page's Global Settings category, 0 without it; METERS_AT_BOOT
 .equ PRESS, 1
 .equ RELEASE, 2
 .equ CLICK, 3                       @ a release before a hold, posted after the release
@@ -567,6 +567,6 @@ latched:                            @ per virtual footswitch 0..4: 1 when the la
 exiting:                            @ per footswitch 0..4: its press left Global EQ
     .space 8
 lp_meters:                          @ 1 while the meter strip shows (METERS toggles it; src/m4/mixer_meter.s reads it)
-    .word 0
+    .word METERS_AT_BOOT                @ 0; 1 in a test image (HX_DDR2_BENCH), so its benches show from boot
 
 HXTRA_SETTING_GET

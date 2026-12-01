@@ -31,6 +31,9 @@ PRESETS = {
     'poly': ('Poly Wham (575): the polyphonic pitch engine, its background work and the USB timeouts (ddr2-speed.md)',
              [575], []),
     'poly_pitch': ('Poly Pitch (573), the other Poly engine', [573], []),
+    'poly_downtune': ('Poly Downtune (574): the Poly model in most heavy-background presets of the user', [574], []),
+    'poly_off': ('Poly Wham (575), bypassed: does its background work run anyway?', [(575, {}, False)], []),
+    'poly_downtune_off': ('Poly Downtune (574), bypassed', [(574, {}, False)], []),
     'looper_1sw': ('1 Switch Looper, stereo (505)', [505], []),
     'looper_shuffle': ('Shuffling Looper, stereo (617)', [617], []),
     'delays_reverb': ('long delays and a long reverb: DDR2 buffer traffic',
@@ -55,9 +58,10 @@ def _pick(ms, key):
 
 
 def block_for(ms, item):
-    mid, over = (item, {}) if not isinstance(item, tuple) else item
+    """item: a model (preset ID or a _pick name), or (model, overrides), or (model, overrides, enabled)."""
+    mid, over, on = (item, {}, True) if not isinstance(item, tuple) else (item + (True,))[:3]
     m = _pick(ms, mid) if isinstance(mid, str) else ms[mid]
-    b = models.block(m)
+    b = models.block(m, enabled=on)
     vals = (b[20][7] if b[19] == 7 else b[20][11])[4]
     names = [p['name'] for p in m['params']]
     for k, v in over.items():                        # floats as the unit stores them (float32), so read-backs match exactly

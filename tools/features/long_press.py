@@ -1,6 +1,8 @@
 """Long press: in Stomp mode, holding a stomp footswitch 1..5 for 1 s opens the tuner, presses FS4/FS5 or presses a virtual
 footswitch FS6..FS10; a tap still toggles its blocks, on release (src/m4/long_press.s). FS6..FS10 Function give each virtual
 footswitch a stock footswitch function; as Stomp it toggles the blocks assigned to MIDI CC 20..24, and GlobalEQ opens Global EQ."""
+import os
+
 from features import Setting
 import patch_menu as pm
 
@@ -35,14 +37,17 @@ LABEL = 0x28dc63d0
 LABEL_CALLS = ((0x28dbb6c2, 'lp_label_redraw'), (0x28dbbce6, 'lp_label_refresh'))
 
 
-def mixer_inc(cat):
-    """lp_mixer.inc: the Mixer page's Global Settings category, 0 in a build without it."""
-    return f'.equ MIXER_CAT, {cat or 0}\n'
+def mixer_inc(cat, meters=False):
+    """lp_mixer.inc: the Mixer page's Global Settings category, 0 in a build without it; METERS_AT_BOOT, 1 when the meter strip
+    shows from boot (test images, HX_DDR2_BENCH: their benches read the strip, and a RAM run starts with the globals' footswitch
+    functions as installed)."""
+    return f'.equ MIXER_CAT, {cat or 0}\n.equ METERS_AT_BOOT, {int(bool(meters))}\n'
 
 
 def apply(p):
     hook = p.own_entry(HANDLER, HANDLER_STOCK, 'the footswitch event handler')
-    m = p.module('src/m4/long_press.s', inc={'lp_mixer.inc': mixer_inc(p.categories.get('mixer_page'))})
+    m = p.module('src/m4/long_press.s', inc={'lp_mixer.inc': mixer_inc(p.categories.get('mixer_page'),
+                                                                     os.environ.get('HX_DDR2_BENCH'))})
     p.expect(SWITCH, SWITCH_STOCK, 'the footswitch dispatch\'s switch on the function')
     p.expect(TOGGLE_EXP, TOGGLE_EXP_STOCK, 'the footswitch dispatch\'s TogglEXP')
     p.expect(MIDI_IN_FIRST, MIDI_IN_FIRST_STOCK, 'the MIDI In knob\'s first CC')

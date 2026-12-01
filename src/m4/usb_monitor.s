@@ -162,6 +162,11 @@ um_mode_done:
 
 .thumb_func
 um_changed:                         @ after the Global Settings slot repaint CHANGED(view, ID): a turn of this setting
+.if LEARN
+    movw r2, #SETTING_MIXER_PAGE_LEARN_CLEAR   @ or the press of Mixer > Learn's Forget All (it has one value: no turn changes
+    cmp r1, r2                      @ it, and MIDI Learn's own path only sends a change): the dialog
+    beq ml_dlg_open
+.endif
 .if IO_MIX
     sub.w r2, r1, #LEVEL_FIRST      @ or of an Output Mixer level, or an Input Mixer setting: forget the mode code sent, so
     cmp r2, #N_LEVELS - 1           @ um_apply sends it all again
@@ -418,6 +423,61 @@ HXTRA_SETTING_SET
 .equ ML_CCS, 130
 .equ ML_BASE, 0xcb                  @ below the first virtual ID, 0xcc
 .equ CHANGED_ALL, 0x28dceb31        @ (view, ID): Global Settings' slot repaint after a change, and what is chained after it
+@ Forget All: the stock confirmation dialog (the view 0x28dcc724 shows: Knob 1 Cancel, Knob 3 OK; "Swap FS1 and FS2?", "Clear custom
+@ name?") with a kind of HXtra's. Its paint (0x28dcc58c) and its OK (0x28dcc4a8) switch on DLG_KIND, 0..4 the stock's; for any other
+@ the paint calls DLG_CLOSE and the OK only DLG_DONE: ml_dlg_paint and ml_dlg_ok own those two calls.
+.equ DLG_KIND, 0x28128244           @ the dialog's kind; its two arguments follow
+.equ DLG_REQUEST, 0x28d9675f        @ the "Clear custom name?" opener 0x28d96754 past its push and its store of kind 3: the UI task's
+                                    @ request 0x800 (the dialog view) and its wake-up; it pops {r4, pc}
+.equ DLG_CLOSE, 0x28d967b1          @ () the dialog closed: the UI task's request 0x1000
+.equ DLG_DONE, 0x28d9625d           @ () what the OK calls after a kind's action
+.equ STR_SET, 0x28daad95            @ (string, text): the dialog's text, as its paint sets it
+.equ ML_DLG, 5
+
+ml_dlg_open:                        @ (from um_changed) the dialog, as HXtra's kind; the press's Learn hold ends here, as the dialog
+    ldr r3, =VIRT_HELD              @ takes the release
+    movs r2, #0
+    strh r2, [r3]
+    ldr r3, =DLG_KIND
+    movs r2, #ML_DLG
+    strb r2, [r3]
+    push {r4, lr}
+    ldr r3, =DLG_REQUEST
+    bx r3
+
+.thumb_func
+ml_dlg_paint:                       @ owns the dialog paint's call at 0x28dcc6ee of DLG_CLOSE (a kind it does not know): HXtra's kind
+    ldr r3, =DLG_KIND               @ gets its text in the paint's string at sp + 8, as the stock kinds' cases set it
+    ldrb r3, [r3]
+    cmp r3, #ML_DLG
+    bne 1f
+    add r0, sp, #8
+    adr.w r1, ml_dlg_text
+    ldr r3, =STR_SET
+    bx r3
+1:  ldr r3, =DLG_CLOSE
+    bx r3
+
+.thumb_func
+ml_dlg_ok:                          @ owns the dialog OK's call at 0x28dcc4f2 of DLG_DONE: HXtra's kind forgets every binding, and the
+    ldr r3, =DLG_KIND               @ OK goes on to close the dialog
+    ldrb r3, [r3]
+    cmp r3, #ML_DLG
+    beq ml_clear
+    ldr r3, =DLG_DONE
+    bx r3
+
+ml_clear:                           @ every source let go
+    push {r4, lr}
+    bl ml_load
+    cbz r0, 1f
+    movs r1, #0
+    movs r2, #ML_CCS
+2:  subs r2, #1
+    strb r1, [r0, r2]
+    bne 2b
+    bl ml_put
+1:  pop {r4, pc}
 
 .thumb_func
 um_exp:                             @ owns the EXP listener's tail call at 0x28d947fe of CONTROLLERS_CC(table, 1 or 2, -, position 0..1
@@ -568,6 +628,8 @@ ml_index:                           @ r0 a setting ID -> r0 its index in the win
     bx lr
 
 .ltorg
+ml_dlg_text:
+    .asciz "Forget MIDI Learn?"
 .p2align 2
 ml_panel:                           @ the Global Settings panel, as its page paint last had it (um_page); ml_view must follow it
     .word 0

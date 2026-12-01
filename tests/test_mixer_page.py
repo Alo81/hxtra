@@ -53,7 +53,7 @@ class Page:
             self.m.stub(fn)
         self.m.write(VIEW, bytes(0x50))
         self.m.u32(VIEW, TOP)
-        self.show(CAT, 1)
+        self.show(CAT, mp.FIRST)
 
     def show(self, section, page, mode=0):
         self.m.write(VIEW + 0xa, bytes([section, page]))
@@ -156,7 +156,7 @@ def test_the_upper_and_lower_knob_step_once_a_detent(page, knob):
 
 def test_a_turn_clamps_and_stores_nothing_unchanged(page):
     pid = ident(2, 0)                       # Send L, A Left
-    page.show(CAT, 3)
+    page.show(CAT, mp.FIRST + 2)
     page.values[pid] = 72
     page.turn(0, 40)
     assert page.stored == [(pid, 73)]
@@ -166,7 +166,8 @@ def test_a_turn_clamps_and_stores_nothing_unchanged(page):
     assert page.stored[-1] == (pid, 0)
 
 
-@pytest.mark.parametrize('section, pg, mode', [(CAT, 0, 0), (CAT - 1, 1, 0), (CAT, 1, 1), (CAT, 1 + len(PAGES), 0)])
+@pytest.mark.parametrize('section, pg, mode', [(CAT, 0, 0), (CAT, mp.FIRST - 1, 0), (CAT - 1, mp.FIRST, 0),
+                                                    (CAT, mp.FIRST, 1), (CAT, mp.FIRST + len(PAGES), 0)])
 def test_off_a_drawn_page_the_stock_handlers_have_it_all(page, section, pg, mode):
     page.show(section, pg, mode)
     for knob in range(5):
@@ -200,7 +201,7 @@ def test_a_press_sets_the_default_and_at_the_default_toggles(page):
 
 
 def test_on_an_input_page_the_upper_knob_is_nobodys(page):
-    page.show(CAT, 1 + 6)                   # In Block L
+    page.show(CAT, mp.FIRST + 6)                   # In Block L
     assert page.turn(3, 8) == 9 and page.press(3) == 3
     assert page.stored == []
     page.turn(0, 4)
@@ -222,7 +223,7 @@ def test_page_steps_go_round_at_the_sections_ends(page, code, at, to):
     assert len(page.m.calls(LOCK)) == len(page.m.calls(UNLOCK)) == 1
 
 
-@pytest.mark.parametrize('code, at, held, section', [(8, LAST - 1, 1, CAT), (7, 1, 1, CAT), (8, LAST, 0, CAT),
+@pytest.mark.parametrize('code, at, held, section', [(8, LAST - 1, 1, CAT), (7, mp.FIRST, 1, CAT), (8, LAST, 0, CAT),
                                                      (8, 3, 1, CAT - 1), (7, 0, 1, CAT - 1)])
 def test_elsewhere_the_page_steps_stay_stock(page, code, at, held, section):
     page.show(section, at)
@@ -261,7 +262,7 @@ def test_the_paint_draws_the_page_over_the_whole_screen(page):
 
 
 def test_the_top_half_shows_every_output_the_shown_one_lit(page):
-    page.show(CAT, 1 + 3)                   # Send R
+    page.show(CAT, mp.FIRST + 3)                   # Send R
     page.values = {ident(3, 0): 73, ident(0, 0): 73}
     page.turn(0, 0)
     paint(page)
@@ -297,7 +298,7 @@ def test_a_values_text_is_its_db(page, db):
 
 
 def test_an_input_page_has_no_level_in_its_title(page):
-    page.show(CAT, 1 + 7)
+    page.show(CAT, mp.FIRST + 7)
     page.turn(0, 0)
     paint(page)
     assert page.texts[0][0] == 'In Block R' and not any(t[0].startswith('Level') for t in page.texts)

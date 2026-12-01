@@ -6,14 +6,18 @@ and the Lower Knob's four sources, the Upper Knob the output's own level, each s
 resets its level or, at its default, toggles 0 dB <-> Off. Global Settings left in the Mixer opens at Ins/Outs again. The levels
 are output_mixer's and input_mixer's settings, so their storage, the DSP sends and MIDI are as before. Built with HX_IO_MIX,
 from a checkout only (WEB False)."""
+from features import Setting
 from features import output_mixer as om, input_mixer as im
 
 FLAG = 'HX_IO_MIX'
 WEB = False
 ORDER = 104                         # after input_mixer (103)
 TITLE = 'Mixer'
-PAGES = (('io_mixer.on', 'input_mixer.on', 'output_mixer.cc'),) + ((None, None, None),) * 8
-FIRST = 1                           # the section's first page drawn here
+PAGES = (('io_mixer.on', 'input_mixer.on', 'output_mixer.cc'), ('mixer_page.learn_clear', None, None)) + ((None, None, None),) * 8
+FIRST = 2                           # the section's first page drawn here
+SETTINGS = (     # MIDI Learn's Forget All (src/m4/usb_monitor.s ml_dlg_open): a press asks, and OK lets every learned controller go
+    Setting('learn_clear', b'MIDI\nLearn', (b'Forget All',)),
+)
 
 TURN, TURN_STOCK = 0x28dcf140, bytes.fromhex('38b5 0c46')        # (event, panel): a knob turn; push {r3-r5,lr}; mov r4,r1
 KEY, KEY_STOCK = 0x28dcf1ac, bytes.fromhex('70b5 4368')          # (event, panel): a key; push {r4-r6,lr}; ldr r3,[r0,#4]

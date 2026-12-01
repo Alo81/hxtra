@@ -964,3 +964,95 @@ def test_forget_of_any_setting(learn):
     assert learn.record[21] == path_a - B and learn.record[20] == learn.record[129] == 0
     learn.m.call(MOD + learn.sym['ml_forget'], path_a)
     assert learn.record == bytes(130)
+
+
+DLG_KIND, DLG_REQUEST, DLG_CLOSE, DLG_DONE, STR_SET = 0x28128244, 0x28d9675e, 0x28d967b0, 0x28d9625c, 0x28daad94
+STACK_TOP = 0x28f00000                      # m4emu's: the SP a function M4.call runs starts with
+
+
+def dialog(learn, kind):
+    learn.m.write(DLG_KIND, bytes([kind]))
+    learn.m.stub(DLG_REQUEST, code=struct.pack('<H', 0xbd10))       # the opener's tail: pop {r4, pc}
+    for fn in (DLG_CLOSE, DLG_DONE, STR_SET):
+        learn.m.stub(fn)
+
+
+def test_forget_alls_press_opens_the_dialog_as_hxtras_kind_and_ends_the_learn_hold(learn):
+    dialog(learn, 3)
+    clear = IDS['mixer_page.learn_clear']
+    learn.hold(clear)                       # virt_click armed it before CHANGED
+    assert learn.apply('um_changed', 0x3333, clear) == []
+    assert learn.m.read(DLG_KIND, 1)[0] == 5 and len(learn.m.calls(DLG_REQUEST)) == 1, 'the opener past its own kind 3'
+    assert learn.held() == 0, 'the dialog takes the release: no binding to Forget All'
+    learn.m.write(DLG_KIND, bytes([0]))
+    learn.apply('um_changed', 0x3333, IDS['usb_monitor.path_a'])
+    assert learn.m.read(DLG_KIND, 1)[0] == 0 and len(learn.m.calls(DLG_REQUEST)) == 1, 'any other setting: no dialog'
+
+
+def test_the_dialog_paints_hxtras_text_and_closes_on_a_kind_nobody_knows(learn):
+    dialog(learn, 5)
+    learn.m.call(MOD + learn.sym['ml_dlg_paint'])
+    (r0, r1, _, _), = learn.m.calls(STR_SET)
+    assert r0 == STACK_TOP + 8, "the paint's string at sp + 8"
+    assert learn.m.read(r1, 19) == b'Forget MIDI Learn?\0' and learn.m.calls(DLG_CLOSE) == []
+    learn.m.write(DLG_KIND, bytes([9]))
+    learn.m.call(MOD + learn.sym['ml_dlg_paint'])
+    assert len(learn.m.calls(DLG_CLOSE)) == 1 and len(learn.m.calls(STR_SET)) == 1
+
+
+def test_the_dialogs_ok_forgets_every_binding_for_hxtras_kind_alone(learn):
+    path_a = IDS['usb_monitor.path_a']
+    for pid, cc in ((path_a, 20), (LEVEL_IDS[0], 21), (LEVEL_IDS[1], None)):
+        learn.hold(pid)
+        learn.midi(cc, 127) if cc else learn.exp(1, 1.0)
+    assert learn.record.count(0) == 127
+    dialog(learn, 4)                        # Swap Up/Down: its own action, then DLG_DONE
+    learn.m.call(MOD + learn.sym['ml_dlg_ok'])
+    assert len(learn.m.calls(DLG_DONE)) == 1 and learn.record.count(0) == 127
+    learn.m.write(DLG_KIND, bytes([5]))
+    learn.m.call(MOD + learn.sym['ml_dlg_ok'])
+    assert learn.record == bytes(130) and len(learn.m.calls(DLG_DONE)) == 1, 'cleared and stored; no DLG_DONE'
+    seen = len(learn.positions)
+    learn.midi(20, 127)
+    assert len(learn.positions) == seen and tuple(learn.m.calls(CONTROLLERS_CC)[-1])[:3] == (0x28125d30, 8, 20), "CC 20: the stock's"
+
+
+def test_learn_builds_own_the_dialogs_paint_and_ok():
+    owned, put = [], []
+
+    class Hook:
+        stock = 0x28df5761
+
+        def to(self, x):
+            pass
+
+    class Mod(dict):
+        symbols = {'virt_forget': 0x28e70000, 'virt_held': 0x28e70004, 'virt_pos': 0x28e70100}
+
+    class P:
+        values = {'usb_monitor': {}, 'io_mixer': {}}
+        modules = {um.hs.MODULE: {'hs_get': 1, 'hs_put': 2, 'hs_data': 3}, um.VIRT: Mod(Mod.symbols)}
+
+        def own_entry(self, *a):
+            return Hook()
+
+        def module(self, *a, **k):
+            return {n: 0x28e60000 for n in ('um_send', 'um_changed', 'um_page', 'um_midi', 'um_exp', 'ml_forget', 'ml_dlg_paint',
+                                            'ml_dlg_ok')}
+
+        def chain_entry(self, *a, **k):
+            pass
+
+        def add(self, b):
+            return 0x28e61000
+
+        def next(self):
+            return 0x28e61000
+
+        def cave_put(self, *a):
+            put.append(a)
+
+        def own_call(self, site, stock, what, handler):
+            owned.append((site, stock))
+    um.apply(P())
+    assert owned == [(0x28d9b91a, 0x28dde408), (0x28d947fe, 0x28dde408), (0x28dcc6ee, 0x28d967b0), (0x28dcc4f2, 0x28d9625c)]

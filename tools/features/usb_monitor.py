@@ -31,6 +31,8 @@ PAGE_STOCK = bytes.fromhex('2de9 f047')             # push.w {r4-r10, lr}
 
 MIDI_CC_CALL, CONTROLLERS_CC = 0x28d9b91a, 0x28dde408     # MIDI receive's one call for a CC not kept for a global function
 EXP_CALL = 0x28d947fe       # the EXP pedals' listener (key queue class 6, codes 0/1): its tail call CONTROLLERS_CC(table, 1/2, -, 0..1)
+DLG_PAINT_CALL, DLG_CLOSE = 0x28dcc6ee, 0x28d967b0      # the confirmation dialog's paint, for a kind it does not know
+DLG_OK_CALL, DLG_DONE = 0x28dcc4f2, 0x28d9625c          # the dialog's OK, after the kind's action
 
 
 VIRT = 'src/m4/virtual_settings.s'
@@ -61,6 +63,8 @@ def apply(p):
     if store and virt:              # MIDI Learn: EXP 1/2 too, and the virtual settings' knob presses arm and forget it
         p.own_call(EXP_CALL, CONTROLLERS_CC, "an EXP pedal's move to the controller assignments", m['um_exp'])
         p.cave_put(virt['virt_forget'], struct.pack('<I', m['ml_forget'] | 1), "MIDI Learn's forget, for the virtual settings")
+        p.own_call(DLG_PAINT_CALL, DLG_CLOSE, "the confirmation dialog's paint of a kind it does not know", m['ml_dlg_paint'])
+        p.own_call(DLG_OK_CALL, DLG_DONE, "the confirmation dialog's OK", m['ml_dlg_ok'])
     a = pm.Asm(p.next())
     a.movw_movt(12, hook.stock | 1)
     a.bw(m['um_send'])

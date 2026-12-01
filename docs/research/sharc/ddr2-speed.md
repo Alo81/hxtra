@@ -434,6 +434,47 @@ the counters:
 **Still open:** the 46 instructions left in B0 (too small for any feature's code; the FX Loop gate's 73 would fit if the GR
 meter is off, which `b0_place` already does); a web-page switch once the move has been on the unit for longer.
 
+### Round 7: the heavy presets' background is the Poly engine [verified on unit, 2026-11-30, `HXtra_idle_3`, `HXtra_peek_1` (md5 `adce1ff9…`), `HXtra_polyskip_1` (md5 `5ede3675…`), `HXtra_polylog_1`]
+
+Round 3 found eight of the user's presets with 31..37% "background" (idle time lost outside the block graph) against 7% for an
+empty preset. Dumping them (`study/heavy/`) and counting models, Poly Capo (`L6SPB_PolyDowntune`) is in five of the eight and Poly
+Wham in three; none of the 65 light presets has a Poly model.
+
+- **Test presets** (`tools/unit/testpresets.py`): `poly` (Poly Wham), `poly_pitch`, `poly_downtune`, and the same bypassed
+  (`poly_off`, `poly_downtune_off`). Idle bench (`idle_bench.asm`): empty preset idle 77.8%, graph 15.1%, background 7.1%; Poly
+  Wham or Pitch idle 46.2%, graph 19.4%, background **34.3%**; Poly Capo 49.3% / 19.4% / 31.3%; **bypassed, exactly the same**.
+  So the cost is about 4 points in the graph and 27 in the background, whether the block is on or not.
+- **The engine is one primitive**, `0x9c4e`, serving nine models: Poly Wham, Pitch, Capo, Detune (`PolyChorus`), Bass Wham,
+  12-string (`L6SPB_12String`), Infinite Sustain, Poly Sustain (`VIC_DelayPolySustain`) and 12-String
+  (`VIC_PitchTwelveStringMono`) (`tests/test_poly_idle.py` checks the list against the stock blobs). Its registry process
+  address `0x8ea31` is a thunk: `CALL 0x8cbf6` (the C-entry helper: R4 = I1, R8 = I2, R12 = DM(2, I3)), then `CJUMP 0x17b118`,
+  which saves the I/O pointers into the state (`DM(R12)`), copies 16 input samples, and calls `0x172263(state)`.
+- **`0x172263`** stores its state pointer at DM `0xc23ae` on every call (which is how `tools/sharc/peek_bench.py` finds it), does
+  the per-sample work, and keeps a countdown at state word `0x198`: at 0 it copies 0x40 words to DM `0xe0de6`, sets DM `0xc4d1a`,
+  posts a task with `0x12c13f(0xc4d15)` and reloads the countdown from word `4` less 1; otherwise it counts down. Read live
+  (`peek_bench`): word 4 is 8, so a frame every 8 blocks; word `0x196` is 8 and word 7 is 64 (the ring the input goes into);
+  the call count (word `0x1ef`) rises by about 3,000 a second whether the block is on or bypassed; mode word `0x1b` is 0, so the
+  engine's own fade paths are unused.
+- **The posted task is the background.** `HXtra_polyskip_1` points `0x9c4e`'s registry entry at a stub that writes 16 zeros
+  and returns: with Poly Wham or Capo loaded, idle 76.5%, graph 16.4%, background **7.0%**, against 77.8 / 15.1 / 7.1 empty.
+  The 1.3 points left in the graph are the block's framework (its slot's smoothers and mixers), not the engine.
+- **Bypass never reaches the engine.** `HXtra_polylog_1` wraps the control function (`0x61632a`, which dispatches pids 0..0x1c to
+  `0x606c1e`) with a logger: a load sends pids 4 and 5 (and the rest), but a knob-press bypass and re-enable send nothing. The
+  M4's bypass (`0x28e045a0` -> `0x28e06b4c` -> `0x28dfc0b4`) sets bit 0 of the block object's `+0x20` (1: on) and sends a value
+  to the block's slot in the framework (`0x28df35e8` with the node's `+0x30`/`+0x4c`), which mixes the block out and leaves
+  the engine running. The slot composite (`0x600004`, one per block slot, 16 in the root graph) holds 1-pole smoothers (`0x80`)
+  and mixers (`0x2391`), but no member a Poly instance could find from its own record.
+
+**Poly Idle (`HX_POLY_IDLE`, experimental, in progress).** The user wants, as an option (default off), the engine idled while its
+block is bypassed, with a short warm-up on enable accepted. Since only the M4 knows the bypass, the M4 sends a flag (an Output
+Mixer level code on USB Input Trim, `patch_usbmon.poly_code`, crosspoint 40) when every Poly-engine block in the preset is
+bypassed, and `io_mix.asm`'s `ENTRY_9C4E`, on `0x9c4e`'s registry entry, then sets the countdown to 1 before each call: the
+engine still runs on its input (its buffers stay current, so enabling it needs no warm-up beyond the next frame), but it never
+posts. **First unit run (`HXtra_polyidle_2`, md5 `b95eca8c…`): the unit stopped answering USB about 200 ms after the bypass**,
+when the M4 sent the flag from the LED task's tick. Not yet known whether the send from that task or the DSP side hung it; two
+bisection images wait for the next power-cycle (`HXtra_polybis_a`: the DSP side alone, the flag set from boot, no M4 sends;
+`HXtra_polybis_b`: the M4 sends, the engine not wrapped).
+
 ## Candidates, by words freed for the cost
 
 1. **NAM's cold code to DDR2** [hypothesis: not built; its loops are small, so they run from the cache]: 309 instructions (about 464 words) at the top of Block 3
@@ -470,6 +511,7 @@ meter is off, which `b0_place` already does); a web-page switch once the move ha
 
 ## Next
 
+- Poly Idle (round 7): find what hung the first image (the bisection images), then put it on the unit for a while.
 - `HX_COLD_MOVE` (round 6) for wider use: more runs of the same kind (48-bit ISA, all references re-aimable), found with
   `patch_coldmove.sites` over round 4's never-called entries, each cut from its stock block so the move stays nearly free in
   Entry 2.

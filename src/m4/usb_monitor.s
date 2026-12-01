@@ -432,12 +432,18 @@ HXTRA_SETTING_SET
 .equ DLG_CLOSE, 0x28d967b1          @ () the dialog closed: the UI task's request 0x1000
 .equ DLG_DONE, 0x28d9625d           @ () what the OK calls after a kind's action
 .equ STR_SET, 0x28daad95            @ (string, text): the dialog's text, as its paint sets it
+.equ DLG_TIMER, 0x28128240          @ the dialog's countdown to closing itself: 300 for every kind but 3 ("Clear custom name?"); 0 none
 .equ ML_DLG, 5
+.equ GS_SECTION, 0xa                @ the Global Settings view's section
+.equ BACK_MARK, 0x40                @ in it: back from this dialog, the Mixer page stays (src/m4/mixer_page.s mp_enter)
 
-ml_dlg_open:                        @ (from um_changed) the dialog, as HXtra's kind; the press's Learn hold ends here, as the dialog
-    ldr r3, =VIRT_HELD              @ takes the release
+ml_dlg_open:                        @ (from um_changed: r0 the Global Settings view) the dialog, as HXtra's kind; the press's Learn hold
+    ldr r3, =VIRT_HELD              @ ends here, as the dialog takes the release
     movs r2, #0
     strh r2, [r3]
+    ldrb r2, [r0, #GS_SECTION]
+    orr r2, r2, #BACK_MARK
+    strb r2, [r0, #GS_SECTION]
     ldr r3, =DLG_KIND
     movs r2, #ML_DLG
     strb r2, [r3]
@@ -451,6 +457,9 @@ ml_dlg_paint:                       @ owns the dialog paint's call at 0x28dcc6ee
     ldrb r3, [r3]
     cmp r3, #ML_DLG
     bne 1f
+    ldr r3, =DLG_TIMER              @ asking as "Clear custom name?" does: no countdown
+    movs r1, #0
+    str r1, [r3]
     add r0, sp, #8
     adr.w r1, ml_dlg_text
     ldr r3, =STR_SET

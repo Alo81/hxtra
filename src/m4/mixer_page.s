@@ -26,6 +26,7 @@
 .equ IGNORED_KEY, 3                 @ a key code the key handler ignores on a press
 .equ PAGE_LEFT, 7
 .equ OPEN_MARK, 0x80                @ in the section, from long_press.s: the Mixer, opened by its Mixer function
+.equ BACK_MARK, 0x40                @ and from usb_monitor.s ml_dlg_open: back from MIDI Learn's Forget All dialog
 .equ PAGE_RIGHT, 8
 .equ CHANGED, 0x28dceb31            @ (view, ID): the slot showing ID repainted; usb_monitor.s sends the level from here
 .equ PAGE_PAINT, 0x28dce855         @ (view): the section's page painted
@@ -328,7 +329,11 @@ mp_done:                            @ after either handler (event, view): the ev
 
 .thumb_func
 mp_enter:                           @ before the Global Settings panel's first-show setup (-, -, view): left in the Mixer, it opens at Ins/Outs;
-    ldrb r3, [r2, #SECTION]         @ opened by long press's Mixer (src/m4/long_press.s, OPEN_MARK), at the first drawn page
+    ldrb r3, [r2, #SECTION]         @ opened by long press's Mixer (src/m4/long_press.s, OPEN_MARK), at the first drawn page; back from
+    movs r1, #MP_CAT                @ Forget All's dialog (BACK_MARK), at the page it left
+    ldrb r0, [r2, #PAGE]
+    cmp r3, #MP_CAT | BACK_MARK
+    beq 2f
     movs r1, #0
     movs r0, #0
     cmp r3, #MP_CAT | OPEN_MARK

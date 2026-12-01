@@ -232,6 +232,12 @@ def test_elsewhere_the_page_steps_stay_stock(page, code, at, held, section):
     assert page.m.read(VIEW + 0x46 + (code == 8), 1)[0] == held
 
 
+def test_back_from_forget_alls_dialog_the_mixer_page_stays(page):
+    page.show(CAT | 0x40, mp.FIRST - 1)     # src/m4/usb_monitor.s ml_dlg_open's mark
+    page.m.call(MOD + page.sym['mp_enter'], 0, 1, VIEW)
+    assert page.page() == (CAT, mp.FIRST - 1) and [tuple(c[:2]) for c in page.m.calls(SECTION_SET)] == [(TOP, CAT)]
+
+
 def test_global_settings_left_in_the_mixer_opens_at_ins_outs(page):
     page.show(CAT, 4)
     page.m.call(MOD + page.sym['mp_enter'], 0, 1, VIEW)

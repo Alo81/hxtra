@@ -16,6 +16,7 @@
 .equ SECTION, 0xa                   @ the Global Settings view's current section (category)
 .equ PAGE, 0xb                      @ and its page
 .equ MODE, 0x44                     @ 0 while it shows the settings
+.equ ACTION_HELD, 0x45              @ ACTION pressed (its release opens the action panel)
 .equ LEFT_HELD, 0x46                @ PAGE< pressed (its release steps), PAGE> pressed
 .equ RIGHT_HELD, 0x47
 .equ LAST, MP_FIRST + MP_PAGES - 1  @ the section's last page
@@ -242,6 +243,18 @@ mp_key:                             @ before the Global Settings key handler (ev
     mov r0, r7
     bl mp_get
     cbz r1, mp_keyed
+.if ML_HELD
+    ldrb.w r3, [r5, #ACTION_HELD]   @ ACTION held: this level's learned CC let go, and nothing else; its release then opens no panel
+    cbz r3, 2f
+    movs r3, #0
+    strb.w r3, [r5, #ACTION_HELD]
+    mov r0, r1
+    ldr r3, =ML_FORGET
+    blx r3
+    b mp_keyed
+2:  ldr r3, =ML_HELD                @ held down, a CC now binds to this level (MIDI Learn)
+    strh r1, [r3]
+.endif
     adr.w r3, mp_defs
     ldrb r2, [r3, r7]
     cmp r0, r2
@@ -255,6 +268,11 @@ mp_key:                             @ before the Global Settings key handler (ev
 mp_keyed:
     pop {r3-r7, pc}
 mp_release:                         @ PAGE> released on the section's last page, PAGE< on its first: round to the other end
+.if ML_HELD
+    ldr r0, =ML_HELD                @ any release ends MIDI Learn's hold (src/m4/usb_monitor.s ml_cc)
+    movs r1, #0
+    strh r1, [r0]
+.endif
     ldrb.w r0, [r5, #MODE]
     cmp r0, #0
     bne mp_keyed

@@ -416,7 +416,7 @@ class MixMonitor(Monitor):
     def __init__(self, m4emu):
         if 'mix' not in _code:
             _code['mix'] = m4emu.assemble('src/m4/usb_monitor.s', MODS, IDS, virt_set=VSET,
-                                          inc={'io_mix.inc': '.equ IO_MIX, 1\n'})
+                                          inc={'io_mix.inc': um.io_mix_inc(True, None)})
         saved, _code['um'] = _code.get('um'), _code['mix']
         try:
             super().__init__(m4emu)
@@ -734,3 +734,129 @@ def test_a_long_fast_sweep_sends_one_code_a_cc_and_nothing_else(mix):
         assert mix.midi(82 + 24, v) == []
     assert mix.sent[sent:] == [(3, usbmon.OUT_FIRST, round(v * 73 / 127)) for v in values]
     assert len(mix.m.calls(CONTROLLERS_CC)) == stock and mix.redraws == 0
+
+
+# ---- MIDI Learn (src/m4/usb_monitor.s ml_cc): a level held on the Mixer page binds the next CC; the bindings in HXtra's store
+
+HS_GET, HS_PUT, HS_DATA = 0x28d90300, 0x28d90400, 0x28700000
+
+
+class LearnMonitor(MixMonitor):
+    """MixMonitor built with LEARN 1 against a fake store: self.record is tag 2's bytes (None: none), self.puts each put."""
+
+    def __init__(self, m4emu):
+        if 'learn' not in _code:
+            _code['learn'] = m4emu.assemble('src/m4/usb_monitor.s', MODS, IDS, virt_set=VSET, inc={'io_mix.inc': um.io_mix_inc(
+                True, {'hs_get': HS_GET & ~1, 'hs_put': HS_PUT & ~1, 'hs_data': HS_DATA})})
+        saved, _code['mix'] = _code.get('mix'), _code['learn']
+        try:
+            super().__init__(m4emu)
+        finally:
+            if saved is None:
+                del _code['mix']
+            else:
+                _code['mix'] = saved
+        self.record, self.puts, self.gets = None, [], 0
+        self.m.u32(HS_DATA, 1)              # loaded
+        self.m.stub(HS_GET, self.hs_get)
+        self.m.stub(HS_PUT, self.hs_put)
+
+    def hs_get(self, m):
+        assert (m.reg('r0'), m.reg('r2')) == (2, 128)
+        self.gets += 1
+        if self.record is None:
+            m.reg('r0', (1 << 32) - 1)
+        else:
+            m.write(m.reg('r1'), self.record[:128])
+            m.reg('r0', len(self.record))
+
+    def hs_put(self, m):
+        assert m.reg('r0') == 2
+        self.record = m.read(m.reg('r1'), m.reg('r2'))
+        self.puts.append(self.record)
+        m.reg('r0', 0)
+
+    def hold(self, pid):
+        self.m.write(MOD + self.sym['ml_held'], struct.pack('<H', pid))
+
+    def held(self):
+        return struct.unpack('<H', self.m.read(MOD + self.sym['ml_held'], 2))[0]
+
+
+@pytest.fixture
+def learn(m4emu):
+    return LearnMonitor(m4emu)
+
+
+def test_without_a_binding_or_a_hold_a_cc_goes_on_as_before(learn):
+    learn.send(CTX, APP, 0, MAIN)
+    assert learn.midi(20, 100) == [] and tuple(learn.m.calls(CONTROLLERS_CC)[-1])[:3] == (0x28125d30, 8, 20)
+    assert learn.stored == [] and learn.puts == [] and learn.gets == 1, 'the table read once from the store'
+    learn.midi(21, 1)
+    assert learn.gets == 1
+
+
+def test_a_held_level_takes_the_next_cc_and_keeps_it(learn):
+    learn.mix = 1
+    learn.send(CTX, APP, 0, MAIN)
+    learn.hold(LEVEL_IDS[9])
+    stock = len(learn.m.calls(CONTROLLERS_CC))
+    sent = len(learn.sent)
+    assert learn.midi(20, 127) == []
+    assert learn.stored[-1] == (LEVEL_IDS[9], 73) and learn.sent[sent:] == [(3, 9, 73)], 'bound and applied at once'
+    assert learn.held() == 0, 'one binding a press'
+    assert learn.puts == [bytes(20) + bytes([10]) + bytes(107)]
+    learn.midi(20, 0)
+    assert learn.stored[-1] == (LEVEL_IDS[9], 0) and len(learn.m.calls(CONTROLLERS_CC)) == stock
+    learn.midi(21, 64)
+    assert tuple(learn.m.calls(CONTROLLERS_CC)[-1])[2] == 21, 'another CC still goes on'
+
+
+def test_a_level_keeps_one_learned_cc_and_a_learned_cc_wins_over_the_window(learn):
+    learn.mix, learn.cc = 1, 1              # the window: CC 82..119
+    learn.send(CTX, APP, 0, MAIN)
+    learn.hold(LEVEL_IDS[0])
+    learn.midi(20, 10)
+    learn.hold(LEVEL_IDS[0])
+    learn.midi(22, 10)
+    assert learn.record[20] == 0 and learn.record[22] == 1, 'the level moved to its new CC'
+    learn.hold(OUT_IDS[2])
+    learn.midi(83, 127)                     # the window's level 1, now learned to Send L's own level
+    assert learn.stored[-1] == (OUT_IDS[2], 73) and learn.record[83] == 24 + 2 + 1
+    learn.hold(INPUT_IDS[7])
+    learn.midi(30, 127)
+    assert learn.stored[-1] == (INPUT_IDS[7], 73) and learn.record[30] == 30 + 7 + 1
+    learn.hold(INPUT_IDS[8])                # the Input Mixer's On is not a level: nothing bound, the CC goes on
+    learn.midi(31, 127)
+    assert learn.record[31] == 0 and tuple(learn.m.calls(CONTROLLERS_CC)[-1])[2] == 31
+
+
+def test_forget_lets_a_levels_cc_go(learn):
+    learn.mix = 1
+    learn.send(CTX, APP, 0, MAIN)
+    learn.hold(LEVEL_IDS[3])
+    learn.midi(25, 127)
+    learn.m.call(MOD + learn.sym['ml_forget'], LEVEL_IDS[1])     # another level: nothing to let go
+    assert learn.record[25] == 4
+    learn.m.call(MOD + learn.sym['ml_forget'], LEVEL_IDS[3])
+    assert learn.record == bytes(128)
+    learn.midi(25, 0)
+    assert learn.stored[-1] == (LEVEL_IDS[3], 73) and tuple(learn.m.calls(CONTROLLERS_CC)[-1])[2] == 25
+
+
+def test_the_bindings_come_from_the_store_and_wait_for_its_load(learn):
+    learn.mix = 1
+    learn.send(CTX, APP, 0, MAIN)
+    learn.record = bytes(40) + bytes([5]) + bytes(87)
+    learn.m.u32(HS_DATA, 0)                 # not loaded yet: nothing learned, nothing read
+    learn.midi(40, 127)
+    assert learn.gets == 0 and learn.stored == []
+    learn.m.u32(HS_DATA, 1)
+    learn.midi(40, 127)
+    assert learn.gets == 1 and learn.stored[-1] == (LEVEL_IDS[4], 73)
+
+
+def test_the_learn_build_takes_the_store():
+    inc = um.io_mix_inc(True, {'hs_get': 0x28e61000, 'hs_put': 0x28e61100, 'hs_data': 0x28e61200})
+    assert '.equ LEARN, 1\n' in inc and '.equ HS_GET, 0x28e61001\n' in inc and '.equ HS_DATA, 0x28e61200\n' in inc
+    assert '.equ LEARN, 0\n' in um.io_mix_inc(True, None) and '.equ LEARN, 0\n' in um.io_mix_inc(False, None)

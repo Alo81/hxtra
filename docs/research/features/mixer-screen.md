@@ -94,3 +94,23 @@ back the bottom half too; the layout and fonts (screenshots with HX_SCREEN_MIRRO
   table `0x28e2505c`); `mp_enter` opens the first drawn page for that mark. Not from the tuner or Global Settings itself.
   [verified on unit: FS8 Function = Mixer, FS3 held, Main L shown; FS8 put back to Stomp 8.]
 - **MIDI**: the window is 38 CCs, the Input Mixer's levels last; a CC repaints Global Settings while it shows.
+
+## MIDI Learn [verified offline: emulated (tests/test_usb_monitor.py, tests/test_mixer_page.py); unit: see below]
+
+The user's design (2026-11-30): hold a level's knob and send a CC; the assignments are global.
+
+- **Learn:** on a drawn Mixer page, a knob's press (Knobs 1..3, the Lower and Upper Knob) puts its level's ID in `ml_held`
+  (`src/m4/usb_monitor.s`) until any key's release. The press still does what it did (the reset, or 0 dB <-> Off at the default).
+  The next MIDI CC that reaches `um_midi` while a level is held is bound to it, and its value is applied at once, so the level
+  follows the controller straight away. One binding a press.
+- **Use:** a learned CC sets its level exactly as the Mixer's CC window does (round(value × 73 / 127), one code to the DSP, the
+  page repainted). A learned CC wins over the window. A level keeps one learned CC: learning it again moves it.
+- **Forget:** ACTION held and the level's knob pressed lets its CC go (`ml_forget`), as the stock Edit view's "hold ACTION, press
+  a knob" takes a parameter's controller off. That press does nothing else, and ACTION's release then opens no action panel.
+- **Which CCs:** stock MIDI receive keeps CC 0..3, 32 and 49..81 for global functions, so those never reach `um_midi` and cannot be
+  learned. Every other CC can, on any channel the unit listens on.
+- **Storage:** HXtra's store (Globals file 7, `tools/features/hxtra_store.py`), record tag 2: 128 bytes, one a CC, the level's
+  index in the window's order + 1 (0: none). Read on the first CC after the store has loaded; written after the next settings
+  save job when it changed. A stock boot never reads it.
+- **Not built:** Learn from the stock Global Settings sections (the Input Mixer's), feedback on screen when a CC is learned or
+  forgotten, a "forget all", EXP 1/2 as a learn source.

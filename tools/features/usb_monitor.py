@@ -9,6 +9,7 @@ the setting inside USB Input Trim (trim + 1000 * (mode + 1)), which src/sharc/us
 A on Main. A turn or a reset of the setting sends path A's destination again at once. A checkbox in the web page's DSP features
 (WEB 'dsp': its DSP code takes Block 3 room, tools/block3.py) and HX_USB_MONITOR for build.py."""
 from features import Setting
+from features import hxtra_store as hs
 import patch_menu as pm
 
 FLAG = 'HX_USB_MONITOR'
@@ -29,10 +30,19 @@ PAGE_STOCK = bytes.fromhex('2de9 f047')             # push.w {r4-r10, lr}
 MIDI_CC_CALL, CONTROLLERS_CC = 0x28d9b91a, 0x28dde408     # MIDI receive's one call for a CC not kept for a global function
 
 
+def io_mix_inc(mixer, store):
+    """io_mix.inc: IO_MIX, and LEARN (MIDI Learn, with the mixer and HXtra's store) with the store's hs_get, hs_put and hs_data."""
+    s = store or {}
+    return (f'.equ IO_MIX, {int(mixer)}\n.equ LEARN, {int(bool(store))}\n'
+            f".equ HS_GET, {s['hs_get'] | 1 if store else 0:#x}\n.equ HS_PUT, {s['hs_put'] | 1 if store else 0:#x}\n"
+            f".equ HS_DATA, {s['hs_data'] if store else 0:#x}\n")
+
+
 def apply(p):
     hook = p.own_entry(SEND_FN, SEND_FN_STOCK, 'the send of a path\'s destination to the DSP')
     mixer = 'io_mixer' in p.values     # tools/features/io_mixer.py: its setting rides in the mode code
-    m = p.module('src/m4/usb_monitor.s', inc={'io_mix.inc': f'.equ IO_MIX, {int(mixer)}\n'})
+    store = getattr(p, 'modules', {}).get(hs.MODULE) if mixer else None
+    m = p.module('src/m4/usb_monitor.s', inc={'io_mix.inc': io_mix_inc(mixer, store)})
     p.chain_entry(CHANGED, CHANGED_STOCK, after=m['um_changed'])
     p.chain_entry(PAGE, PAGE_STOCK, after=m['um_page'])
     if mixer:                       # the Output Mixer's MIDI CCs (tools/features/output_mixer.py)

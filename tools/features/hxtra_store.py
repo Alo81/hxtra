@@ -14,7 +14,8 @@ MAX = 512                           # bytes of records (a file copy holds up to 
 BOOT_READ1, READ1 = 0x28e206f6, 0x28de9c8c                     # the boot's read of Globals file 1
 SAVE_JOB_LIT, SAVE_JOB = 0x28e1ef5c, 0x28e1ee69                # the settings save job's pointer
 SECTORS = (0x1ee13 + 0x14 * FILE, 0x1ee13 + 0x14 * (FILE + 1))  # file 7 on the eMMC: hxf_ram.py --writes 1ee9f-1eeb3
-TAGS = {1: ('virtual settings', 'the STORE fields of tools/setting_ids.py VIRTUAL, a byte each')}   # tag: (owner, what)
+TAGS = {1: ('virtual settings', 'the STORE fields of tools/setting_ids.py VIRTUAL, a byte each'),   # tag: (owner, what)
+        2: ('usb_monitor', "MIDI Learn: a byte a CC 0..127, the learned level's index + 1 (src/m4/usb_monitor.s ml_cc)")}
 
 
 def inc():

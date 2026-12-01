@@ -38,7 +38,7 @@ class Page:
     def __init__(self, m4emu):
         if 'mp' not in _code:
             _code['mp'] = m4emu.assemble('src/m4/mixer_page.s', MODS, IDS, virt_set=VSET,
-                                         inc={'mixer_page.inc': mp.inc(CAT, SETTINGS, IDS)})
+                                         inc={'mixer_page.inc': mp.inc(CAT, SETTINGS, IDS) + f'.equ ML_HELD, {HELD:#x}\n.equ ML_FORGET, {FORGET | 1:#x}\n'})
         code, self.sym = _code['mp']
         self.m = m4emu.M4(code, MOD)
         self.values, self.stored, self.texts, self.fills = {}, [], [], []
@@ -339,3 +339,41 @@ def test_long_press_mixer_opens_at_the_first_drawn_page(page):
     page.show(CAT | 0x80, 5)                # src/m4/long_press.s open_mixer's mark
     page.m.call(MOD + page.sym['mp_enter'], 0, 1, VIEW)
     assert page.page() == (CAT, mp.FIRST) and [tuple(c[:2]) for c in page.m.calls(SECTION_SET)] == [(TOP, CAT)]
+
+
+HELD = 0x28700000                           # MIDI Learn's held level (src/m4/usb_monitor.s ml_held)
+FORGET = 0x28d90500                         # and its ml_forget
+
+
+def test_action_held_and_a_knob_press_forgets_its_level_and_nothing_else(page):
+    page.m.write(HELD, bytes(2))
+    forgot = []
+    page.m.stub(FORGET, lambda m: forgot.append(m.reg('r0')))
+    pid = ident(0, 1)
+    page.values[pid] = 30
+    page.m.write(VIEW + 0x45, b'\x01')      # ACTION down
+    assert page.press(1) == 3, 'taken from the stock handler'
+    assert forgot == [pid] and page.stored == [] and held(page) == 0, 'no reset, no hold'
+    assert page.m.read(VIEW + 0x45, 1) == b'\x00', 'its release opens no action panel'
+    page.press(1)
+    assert forgot == [pid] and [s[0] for s in page.stored] == [pid], 'without ACTION: the reset, as before'
+
+
+def held(page):
+    return struct.unpack('<H', page.m.read(HELD, 2))[0]
+
+
+def test_a_knob_held_down_arms_midi_learn_for_its_level_until_a_release(page):
+    page.m.write(HELD, bytes(2))
+    for knob in range(5):
+        pid = ident(0, KNOB_COLUMN[knob])
+        page.press(knob)
+        assert held(page) == pid, knob
+        page.press(knob, kind=2)
+        assert held(page) == 0
+    page.press(0)
+    page.press(7, kind=2)
+    assert held(page) == 0, 'any release ends it'
+    page.show(CAT, 0)
+    page.press(0)
+    assert held(page) == 0, 'off a drawn page: no level'

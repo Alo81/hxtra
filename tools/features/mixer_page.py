@@ -97,7 +97,11 @@ def apply(p):
     import features
     settings = {f'{features.name(m)}.{s.key}': s for m in (om, im) for s in m.SETTINGS}
     ids = {name: p.id(name) for name in settings}
-    m = p.module('src/m4/mixer_page.s', inc={'mixer_page.inc': inc(p.categories['mixer_page'], settings, ids)})
+    um = p.modules['src/m4/usb_monitor.s']
+    learn = 'ml_held' in um.symbols     # MIDI Learn (src/m4/usb_monitor.s), when built
+    held, forget = (um['ml_held'], um['ml_forget'] | 1) if learn else (0, 0)
+    m = p.module('src/m4/mixer_page.s', inc={'mixer_page.inc': inc(p.categories['mixer_page'], settings, ids) +
+                                                                f'.equ ML_HELD, {held:#x}\n.equ ML_FORGET, {forget:#x}\n'})
     p.chain_entry(TURN, TURN_STOCK, before=m['mp_turn'], after=m['mp_done'])
     p.chain_entry(KEY, KEY_STOCK, before=m['mp_key'], after=m['mp_done'])
     p.chain_entry(PAGE, PAGE_STOCK, after=m['mp_section'])

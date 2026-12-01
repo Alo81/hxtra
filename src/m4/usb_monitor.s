@@ -7,7 +7,8 @@
 .syntax unified
 .thumb
 .include "hxtra.inc"
-.include "io_mix.inc"                @ IO_MIX: 1 with the Output Mixer (tools/features/io_mixer.py)
+.include "io_mix.inc"                @ IO_MIX: 1 with the Output Mixer (tools/features/io_mixer.py); LEARN: 1 with MIDI Learn, which
+                                    @ keeps its CCs in HXtra's store (HS_GET, HS_PUT, HS_DATA: src/m4/hxtra_store.s)
 .equ ENGINE, 0x28d92a99             @ () -> the engine the UI's block calls take
 .equ SET_OUTPUT, 0x28e03c69         @ (engine, grid position, value): an Output block's destination, as when Path B's merge moves
 .equ PARAM_FIND, 0x28df35a1         @ (ctx, instance, name's Entry 3 string, &handle): an app parameter's handle, < 0 when it has none
@@ -323,9 +324,15 @@ um_defaults:                        @ each level's default, as hxtra_setting_get
 
 .thumb_func
 um_midi:                            @ owns MIDI receive's call at 0x28d9b91a of CONTROLLERS_CC(table, 8, cc, value / 127.0): a CC in the
-    push {r0-r6, lr}                @ Mixer's window sets its level and sends path A again, as a turn; any other goes on to the stock
-    mov r4, r2
+    push {r0-r6, lr}                @ Mixer's window, or learned (ml_cc), sets its level and sends path A again, as a turn; any other
+    mov r4, r2                      @ goes on to the stock
     mov r5, r3
+.if LEARN
+    mov r0, r4
+    bl ml_cc
+    subs r6, r0, #1
+    bge um_midi_level
+.endif
     movs r0, #SETTING_OUTPUT_MIXER_CC
     movs r1, #SETTING_OUTPUT_MIXER_CC_MAX
     movs r2, #SETTING_OUTPUT_MIXER_CC_DEFAULT
@@ -336,6 +343,7 @@ um_midi:                            @ owns MIDI receive's call at 0x28d9b91a of 
     subs r6, r4, r1
     cmp r6, #N_CCS - 1
     bhi um_midi_stock               @ outside the window (below it too: unsigned)
+um_midi_level:                      @ r6 the level's index in the window's order
     vmov s0, r5
     vldr s1, um_steps
     vmul.f32 s0, s0, s1
@@ -383,6 +391,122 @@ um_midi_stock:
     bx r12
 
 HXTRA_SETTING_SET
+
+.if LEARN
+@ MIDI Learn: a level's knob held down on the Mixer page (src/m4/mixer_page.s puts its ID in ml_held from the press to the release)
+@ binds the next CC to that level, in the window's order; a level keeps one learned CC, and a learned CC wins over the window.
+@ ACTION held and the level's knob pressed lets its CC go (ml_forget), as the stock Edit view takes a parameter's controller off.
+@ The bindings are HXtra's store's record ML_TAG: a byte a CC 0..127, the level's index + 1, 0 for none. Stock MIDI receive keeps
+@ CC 0..3, 32 and 49..81 for itself, so those never come here.
+.equ ML_TAG, 2
+.equ ML_CCS, 128
+.equ F_LOADED, 1
+
+ml_cc:                              @ r0 a CC -> r0 its learned level's index + 1, or 0; a level held on the Mixer page binds it first
+    push {r4-r6, lr}
+    mov r4, r0
+    cmp r4, #ML_CCS
+    bhs ml_none
+    bl ml_load
+    cbz r0, ml_none
+    mov r5, r0
+    ldrh r0, [r5]
+    cbz r0, 1f
+    movs r1, #0                     @ one binding a press
+    strh r1, [r5]
+    bl ml_index
+    cbz r0, 1f
+    mov r6, r0
+    bl ml_drop                      @ the level's earlier CC let go
+    add r1, r5, #4
+    strb r6, [r1, r4]
+    bl ml_put
+1:  add r1, r5, #4
+    ldrb r0, [r1, r4]
+    pop {r4-r6, pc}
+ml_none:
+    movs r0, #0
+    pop {r4-r6, pc}
+
+.thumb_func
+ml_forget:                          @ r0 a level's ID: its learned CC let go (ACTION held and its knob pressed, src/m4/mixer_page.s)
+    push {r4, lr}
+    bl ml_index
+    cbz r0, 1f
+    mov r4, r0
+    bl ml_load
+    cbz r0, 1f
+    mov r0, r4
+    bl ml_drop
+    bl ml_put
+1:  pop {r4, pc}
+
+ml_load:                            @ -> r0 ml_held, its table read from the store once the store has loaded; 0 before that
+    push {r4, lr}
+    adr.w r4, ml_held
+    ldrb r0, [r4, #2]
+    cbnz r0, 1f
+    ldr r1, =HS_DATA
+    ldr r1, [r1]
+    tst r1, #F_LOADED
+    beq 2f
+    movs r0, #ML_TAG
+    add r1, r4, #4
+    movs r2, #ML_CCS
+    ldr r12, =HS_GET
+    blx r12
+    movs r0, #1
+    strb r0, [r4, #2]
+1:  mov r0, r4
+    pop {r4, pc}
+2:  movs r0, #0
+    pop {r4, pc}
+
+ml_drop:                            @ r0 a level's index + 1: every CC learned to it let go
+    adr.w r1, ml_held + 4
+    movs r2, #0
+    movs r12, #0
+1:  ldrb r3, [r1, r2]
+    cmp r3, r0
+    it eq
+    strbeq r12, [r1, r2]
+    adds r2, #1
+    cmp r2, #ML_CCS
+    blo 1b
+    bx lr
+
+ml_put:                             @ the table into the store (written after the next settings save job, when it changed)
+    adr.w r1, ml_held + 4
+    movs r0, #ML_TAG
+    movs r2, #ML_CCS
+    ldr r12, =HS_PUT
+    bx r12
+
+ml_index:                           @ r0 a setting ID -> r0 its index in the window's order + 1, or 0 for one that is not a level
+    subw r1, r0, #LEVEL_FIRST
+    cmp r1, #N_LEVELS
+    blo 1f
+    subw r1, r0, #OUTL_FIRST
+    cmp r1, #N_OUTS
+    bhs 2f
+    adds r1, #N_LEVELS
+    b 1f
+2:  subw r1, r0, #INPUT_FIRST + 1
+    cmp r1, #N_INPUT - 1
+    bhs 3f
+    adds r1, #N_LEVELS + N_OUTS
+1:  adds r0, r1, #1
+    bx lr
+3:  movs r0, #0
+    bx lr
+
+.ltorg
+.p2align 2
+ml_held:                            @ +0 the held level's ID (0: none), +2 the table loaded, +4 the table
+    .hword 0
+    .byte 0, 0
+    .space ML_CCS
+.endif
 
 .p2align 2
 um_steps:

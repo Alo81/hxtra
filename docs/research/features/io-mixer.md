@@ -126,6 +126,7 @@ What the user asked for (2026-11-29): levels set on the unit, not at build time;
 ### MIDI
 
 - Stock MIDI receive (`0x28d9b89c`) keeps CC 0..3, 32 and 49..81 for global functions and sends every other CC to the controller lookup `0x28dde408` ([m4/footswitches.md](../m4/footswitches.md)).
+- **MIDI Learn** (2026-12-01): a level's knob held on the Mixer page binds the next CC to it, kept in HXtra's store: [mixer-screen.md](mixer-screen.md), "MIDI Learn".
 - **Lead: stock controllers can drive a setting** [verified offline: disassembly of `0x28dde408`'s cases].
   - A controller node (`0x28125d30 + 0xac + 0x48i`) of kind 1 (byte +0x28 = 1; kind 2 is a bypass) holds a halfword **setting ID** at +0x30.
   - When its CC arrives, the code (`0x28dde44a..0x28dde4d4`) reads that setting's limits (`0x28e20280(id, rec)` at `0x28dde4fe`) and scales the CC as min + (max − min) × CC/127 (`vfma`). For an int setting it converts the result to an int and adds the minimum (`0x28dde4a0`), into a `{type, value}` record.

@@ -474,6 +474,9 @@ posts. **First unit run (`HXtra_polyidle_2`, md5 `b95eca8c…`): the unit stoppe
 when the M4 sent the flag from the LED task's tick. Not yet known whether the send from that task or the DSP side hung it; two
 bisection images wait for the next power-cycle (`HXtra_polybis_a`: the DSP side alone, the flag set from boot, no M4 sends;
 `HXtra_polybis_b`: the M4 sends, the engine not wrapped).
+The M4 side has since moved out of the LED task: `src/m4/poly_idle.s` now looks after each call of `0x28dfc0b4` (the M4's
+bypass setter, which sends the bypass to the DSP itself), so the flag goes from the same task and under the same locks as a
+stock send, with no delay (`HXtra_polyidle_3`).
 
 ## Candidates, by words freed for the cost
 

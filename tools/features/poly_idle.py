@@ -3,9 +3,10 @@ the DSP; it starts again at once when one is turned on (an option, Off by defaul
 
 The Poly engine (DSP primitive 0x9c4e) serves POLY_MODELS. It runs whether its block is on or bypassed, and its analysis, a
 background task it feeds every 8 blocks, costs about 27% of the DSP (docs/research/sharc/ddr2-speed.md, round 7). With Global
-Settings > Poly Idle > Bypassed Poly at Idle, src/m4/poly_idle.s looks at the preset's blocks every 50 ms from the LED task's 1 ms
-tick and, once every Poly-engine block has been bypassed for 200 ms, sends the DSP a flag as an Output Mixer level code on USB
-Input Trim (tools/patch_usbmon.py poly_code()); a block turned on clears it on the next look. The DSP side, io_mix.asm's //POLY
+Settings > Poly Idle > Bypassed Poly at Idle, src/m4/poly_idle.s looks at the preset's blocks after each bypass the M4 sets
+(0x28dfc0b4: footswitches, knob presses, snapshots, a preset's load) and, when every Poly-engine block is bypassed, sends the DSP
+a flag as an Output Mixer level code on USB Input Trim (tools/patch_usbmon.py poly_code()); a block turned on clears it. A turn
+of the setting takes effect at the next bypass change. The DSP side, io_mix.asm's //POLY
 lines, holds the engine's frame countdown while the flag is set, so the engine keeps running on its input but posts no frames.
 So HX_POLY_IDLE needs HX_USB_MONITOR and HX_IO_MIX. The flag covers the whole preset: one Poly-engine block on keeps every one
 running."""
@@ -25,7 +26,7 @@ SETTINGS = (
 # Entry 3 names of the models whose DSP graph holds primitive 0x9c4e (tests/test_poly_idle.py checks the list against the stock blobs)
 POLY_MODELS = ('L6SPB_PolyWham', 'L6SPB_PolyPitch', 'L6SPB_PolyDowntune', 'L6SPB_PolyChorus', 'L6SPB_12String',
                'L6SPB_PolyBassWham', 'L6SPB_InfSustain', 'VIC_DelayPolySustain', 'VIC_PitchTwelveStringMono')
-LED_TICK_CALL, LED_SLEEP = 0x28db7f44, 0x28e24c58     # the LED task's 1 ms sleep, as breathing_line.py chains it
+SET_BYPASS, SET_BYPASS_STOCK = 0x28dfc0b4, bytes.fromhex('f0b5 0368')   # (nodes, handle, on): a node's bypass, sent to the DSP
 USB_MONITOR = 'src/m4/usb_monitor.s'
 
 
@@ -52,4 +53,4 @@ def apply(p):
     if not um or 'io_mixer' not in p.values:
         raise SystemExit(f'patch-menu: {FLAG} needs HX_USB_MONITOR and HX_IO_MIX: its flag rides on the Output Mixer\'s level codes')
     m = p.module('src/m4/poly_idle.s', inc(poly_names(p.load(3)), um['um_ctx'], os.environ.get('HX_DDR2_BENCH')))
-    p.chain_bl(LED_TICK_CALL, LED_SLEEP, after=m['pi_tick'])
+    p.chain_entry(SET_BYPASS, SET_BYPASS_STOCK, after=m['pi_after'])

@@ -184,3 +184,14 @@ def test_plan_of_the_build(tmp_path):
     assert [i for i, *_ in summary["changed"]] == [2, 3, 4, 8]       # 8: the boot picture
     assert summary["end"] <= hxf_ram.RB_STAGE_BASE
     assert sum(len(b) for _, b, _ in regions) < 4 << 20
+
+
+def test_writes_range_parses_hex_sectors():
+    import hxf_ram
+    assert hxf_ram.write_range('1ee9f-1eeb3') == (0x1ee9f, 0x1eeb3)
+    for bad in ('1eeb3-1ee9f', 'x-y', '0-2000'):
+        try:
+            hxf_ram.write_range(bad)
+        except SystemExit:
+            continue
+        raise AssertionError(bad)

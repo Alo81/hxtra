@@ -29,7 +29,7 @@ dfu-util may report an I/O error at the end: the loader has started and left upd
 
 ## What to expect
 
-- What you change during the run (presets, settings, imported IRs) goes to SDRAM and is gone at power-off. Import captures with the normal firmware first. (`--writes pass` sends writes outside the overlay to the card instead.)
+- What you change during the run (presets, settings, imported IRs) goes to SDRAM and is gone at power-off. Import captures with the normal firmware first. (`--writes pass` sends writes outside the overlay to the card instead; `--writes LO-HI`, hex sectors with HI excluded, only those in that range, e.g. one file of a store under test.)
 - Knobs can react slowly during a RAM run, on every amp. An installed firmware doesn't do that.
 - If a User IR slot model stays silent, run it again before looking further. This has happened on some RAM runs and not on others of the same image.
 - If anything hangs, turn the Stomp off and on.

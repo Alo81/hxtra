@@ -25,7 +25,8 @@ the card, per changed entry) when the loader could start the eMMC, unless
 
 Writes the application makes (presets, settings, imported IRs) go to SDRAM by
 default and are gone at power-off (--writes ram); --writes pass lets those
-outside the overlay reach the card.
+outside the overlay reach the card, and --writes LO-HI (hex sectors, HI
+excluded) only those in that range, e.g. one file of a store under test.
 """
 import argparse
 import json
@@ -55,6 +56,7 @@ DESC_MAGIC, MAX_COPIES = 0x47425852, 16
 HOOK_MAGIC = 0x48425852
 H_READ, H_WRITE, H_CARD, H_RCONT, H_WCONT, H_TABLE, H_MODE, H_PSLOTS, H_PDATA, H_PSECT = (
     0x08, 0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x24, 0x28, 0x2C)
+H_PASS = 0x4C                                            # RB_WRITES_RANGE: lo, hi
 
 # The stock 3.80 applications, by the CRC of entry 0: their two eMMC functions and
 # the card struct their literal names (RAM_RUN.md). Each begins push.w {r4-r11, lr};
@@ -188,6 +190,17 @@ def runs_of(sectors):
     return runs
 
 
+def write_range(writes):
+    """--writes LO-HI: the hex sectors (HI excluded) whose writes reach the card."""
+    try:
+        lo, hi = (int(x, 16) for x in writes.split("-"))
+    except ValueError:
+        fail(f"--writes {writes}: ram, pass or LO-HI (hex sectors)")
+    if not 0 < hi - lo <= 4096:
+        fail(f"--writes {writes}: a range of 1..4096 sectors")
+    return lo, hi
+
+
 def plan(firmware, stock_path, writes="ram", pool_sectors=4096, hook_bin=None):
     """Everything to load: regions [(addr, bytes, label)], the stock entries,
     the checks of the eMMC [(first sector, count, crc)] and a summary."""
@@ -232,7 +245,12 @@ def plan(firmware, stock_path, writes="ram", pool_sectors=4096, hook_bin=None):
     struct.pack_into("<I", hook, H_CARD, card)
     struct.pack_into("<2I", hook, H_RCONT, emmc_funcs["read"][0] + 10 + 1, emmc_funcs["write"][0] + 10 + 1)
     struct.pack_into("<I", hook, H_TABLE, table)
-    struct.pack_into("<I", hook, H_MODE, 0 if writes == "ram" else 1)
+    if writes in ("ram", "pass"):
+        struct.pack_into("<I", hook, H_MODE, 0 if writes == "ram" else 1)
+    else:
+        lo, hi = write_range(writes)
+        struct.pack_into("<I", hook, H_MODE, 2)
+        struct.pack_into("<2I", hook, H_PASS, lo, hi)
     struct.pack_into("<3I", hook, H_PSLOTS, pslots, pdata, pool_sectors)
     hook_region = bytes(hook).ljust(table - RB_HOOK_BASE, b"\0") + bytes(blob)
     hook_region = hook_region.ljust(pdata - RB_HOOK_BASE, b"\0")       # pool keys zero (pool data need not be sent)
@@ -576,8 +594,9 @@ def main():
         p = sub.add_parser(name)
         p.add_argument("firmware", help="the .hxf (or L6IA) to run")
         p.add_argument("--stock", required=True, help="the stock 3.80 .hxf the unit holds (HX Stomp or HX Stomp XL)")
-        p.add_argument("--writes", choices=("ram", "pass"), default="ram",
-                       help="where the application's eMMC writes go (default: SDRAM only)")
+        p.add_argument("--writes", default="ram",
+                       help="where the application's eMMC writes go: ram (default: SDRAM only), pass (the card), or LO-HI "
+                            "(hex sectors, HI excluded: the card for those only)")
         p.add_argument("--pool", type=int, default=4096, help="sectors of SDRAM for written sectors (default 4096)")
         if name == "plan":
             p.add_argument("--out", help="write the regions and plan.json here")

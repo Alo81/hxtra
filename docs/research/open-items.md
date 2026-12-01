@@ -145,9 +145,12 @@ MIDI controller can work the panel.
     `0x28daa368`, commit `0x28daa1e4`), which keep two copies and a CRC, so a power cut during a write leaves the last good copy.
     Stock firmware never reads it, so going back to stock just leaves it unused, and coming back to HXtra finds it again.
     It would hold the MIDI Learn and pedal assignments and the Input Mixer's levels (room for far more).
-  - **Still open:** what HX Edit does with a non-empty file 7 in its dump (whether it asks for that dump at all, e.g. in a
-    backup); whether the Line 6 Updater's flash erases the Globals sectors; and, on the unit with a RAM run (needs the user's
-    yes: it writes flash), that a write survives a power-cycle and a stock boot.
+  - **Verified on the unit (2026-12-01):** a record written to file 7 from the settings save job survives reboots, a stock
+    boot and a real power-cycle with the installed stock firmware running ([m4/settings.md](m4/settings.md)). From the boot
+    task the same calls hung the unit: the store module must read and write from the save job's task. RAM runs keep writes in
+    SDRAM unless run with `--writes 1ee9f-1eeb3` (file 7's sectors only; the user allows file 7 writes from test images).
+  - **Still open:** what HX Edit does with a non-empty file 7 in its dump (the user will take an HX Edit backup now that file
+    7 holds a test record); whether the Line 6 Updater's flash erases the Globals sectors.
 
 ## Test presets
 

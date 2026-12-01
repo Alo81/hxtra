@@ -21,6 +21,7 @@
 
 #define RB_WRITES_RAM  0u
 #define RB_WRITES_PASS 1u
+#define RB_WRITES_RANGE 2u             /* to the card only for sectors pass_lo <= s < pass_hi */
 
 struct run { uint32_t sector, count, data; };
 struct table { uint32_t nruns; struct run run[]; };
@@ -32,10 +33,11 @@ struct hdr {
     uint32_t card;                      /* 0x10 the literal the original's second instruction loads */
     uint32_t read_cont, write_cont;     /* 0x14 where the originals go on (Thumb addresses) */
     uint32_t table;                     /* 0x1c the overlay */
-    uint32_t write_mode;                /* 0x20 RB_WRITES_RAM or RB_WRITES_PASS */
+    uint32_t write_mode;                /* 0x20 RB_WRITES_RAM, RB_WRITES_PASS or RB_WRITES_RANGE */
     uint32_t pool_slots, pool_data, pool_sectors;   /* 0x24 written sectors: keys (sector + 1), data */
     uint32_t pool_used;                 /* 0x30 counters, for a later look with a debugger */
     uint32_t reads, read_hits, writes, write_hits, pool_full, pass_writes;
+    uint32_t pass_lo, pass_hi;          /* 0x4c RB_WRITES_RANGE's sectors */
 };
 
 int read_hook(uint8_t *buf, uint32_t sector, int count);
@@ -138,6 +140,11 @@ int read_hook(uint8_t *buf, uint32_t sector, int count) {
     return r;
 }
 
+static int passes(uint32_t s) {
+    return rb_hdr.write_mode == RB_WRITES_PASS ||
+           (rb_hdr.write_mode == RB_WRITES_RANGE && s >= rb_hdr.pass_lo && s < rb_hdr.pass_hi);
+}
+
 int write_hook(const uint8_t *buf, uint32_t sector, int count) {
     rb_hdr.writes++;
     if (count <= 0) return orig_write(buf, sector, count);
@@ -145,7 +152,7 @@ int write_hook(const uint8_t *buf, uint32_t sector, int count) {
     while (i < count) {
         uint32_t m = irq_off();
         uint8_t *p = overlay_find(sector + i);
-        if (p || rb_hdr.write_mode != RB_WRITES_PASS) {
+        if (p || !passes(sector + i)) {
             if (!p) p = pool_find(sector + i, 1);
             if (p) { copy512(p, buf + 512 * i); rb_hdr.write_hits++; }
             else rb_hdr.pool_full++;            /* dropped: the pool is full */
@@ -155,7 +162,7 @@ int write_hook(const uint8_t *buf, uint32_t sector, int count) {
         }
         irq_restore(m);
         int j = i + 1;                          /* a run of sectors outside the overlay: to the card */
-        while (j < count && !overlay_find(sector + j)) ++j;
+        while (j < count && !overlay_find(sector + j) && passes(sector + j)) ++j;
         int r = orig_write(buf + 512 * i, sector + i, j - i);
         if (r < 0) return r;
         rb_hdr.pass_writes += j - i;

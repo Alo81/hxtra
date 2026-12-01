@@ -68,7 +68,8 @@ def asm(items=POLY):
             '    R0 = DM(0, I4);', '    R1 = MAGIC;', '    COMP(R0, R1);', '    IF NE RTS;',
             '    R0 = DM(255, I4);', '    R1 = TRAIL;', '    COMP(R0, R1);', '    IF NE RTS;',
             '    R0 = I4;', '    R1 = 230;', '    R0 = R0 + R1;', '    I1 = R0;', '    I5 = PK_OUT;',
-            '    LCNTR = 10, DO pk_l UNTIL LCE;', '      R0 = DM(I5, 1);', 'pk_l: DM(I1, 1) = R0;', '    RTS;']
+            '    LCNTR = 10, DO pk_l UNTIL LCE;', '      R0 = DM(I5, 1);', 'pk_l: DM(I1, 1) = R0;', '    RTS;',
+            '//@@DDR2']
     return '\n'.join(out) + '\n'
 
 

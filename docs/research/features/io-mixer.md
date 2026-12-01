@@ -55,7 +55,7 @@ Built on branch `io-mixer-page` (`HX_IO_MIX`):
   1. With Input Mixer Off, every Input select is stock (Main, Return, Multi).
   2. On with the defaults: Input = Main L/R is unchanged; with a cable in Return only, set L ← Return L 0 dB: the Return plays through path A whatever the Input select.
   3. Input SC still keys from the input (it now hears the mix).
-  4. The levels survive a power-cycle (the store's file 7 did, verified on the unit with a boot counter; the levels themselves: to check).
+  4. The levels persist in the store [verified on the unit, 2026-12-01, RAM boots writing file 7's sectors only: `HXtra_store_2`, md5 `908b2cb1…`, a throwaway client that sets L ← Main L to its value + 1 through the engine]: boot 1 found no record, read 61 (the default, through the old bits) and wrote all eight levels (62, 0, 0, 0, 0, 61, 0, 0); boot 2 read 62 from the record. `HXtra_store_clean` (`408bf900…`) put the record back as 0xff bytes, and the level read 61 from its old place again. A real power-cycle with the levels: file 7 itself survived one (settings.md).
   5. No change in DSP %.
 
 ## Split Mixer: plan [hypothesis: not built]

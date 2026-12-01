@@ -87,6 +87,37 @@ FS4/FS5), 43–45 (no knobs 6–8).
 9. MIDI Learn: a "forget all" entry in the Mixer section, a press opening a confirmation dialog (the stock alert view, view 7,
    to research); a brief on-screen message when a CC or pedal is learned or forgotten; stock settings not learnable for now.
 
+**More answers (2026-12-01, later):**
+10. The Panel MIDI On/Off setting goes on the Mixer section's second page, beside "MIDI Learn: Forget".
+11. CC 9 = 0 goes to the Play view (as the Stadium's Home), whatever view is showing; VIEW itself is value 35.
+12. CC 9 values from 35: 35 VIEW, 36 ACTION, 37–39 Knob 1–3 press, 40 Upper Knob press, 41 Lower Knob press, 42–46 hold
+    FS1–FS5 (each does what its FS1–FS5 Hold setting picks, as a foot's hold), 47–51 press the virtual footswitches FS6–FS10
+    (each runs its FS6–FS10 Function). Nothing existing moves: FS6–FS10 keep MIDI CC 20–24 and the Hold settings their values.
+13. A mixer channel (3–6) that is also the MIDI Base Channel: the Base channel wins there (the stock global CCs and Panel
+    MIDI); that output's mixer CCs go quiet.
+14. MIDI Learn and the fixed maps never conflict: CC 9, 11–20 and 37–42 are never learnable, whether the maps are On or Off,
+    as the stock keeps CC 0–3, 32 and 49–81 for itself.
+
+## Build plan (next)
+
+1. **Panel MIDI** (`um_midi`, `src/m4/usb_monitor.s`; the setting in `mixer_page.SETTINGS`, page 2 slot 2):
+   - Learn refuses CC 9, 11–20, 37–42 (`ml_cc` binds nothing for them, and a learned byte there is ignored).
+   - Base channel only: find where MIDI receive keeps the channel and the Base Channel setting.
+   - CC 9: key-queue events as USB input sends them ([usb-input.md](usb-input.md)): presses, holds (type 5 after 1 s, as
+     `hx_input.py hold`), knob presses; Play view by the view request (research: which request bit or call shows it);
+     the Stadium's values the HX Stomp has (3 Save, 5/6 PAGE, 12/13 Preset Down/Up, 14 Preset List, 34 Tuner) by their
+     stock paths (research each; stock CC 72/68 and PAGE CC 81 already do some of them). FS6–FS10 by `long_press.s`'s
+     virtual footswitch press.
+   - CC 37: footswitch mode 0 Stomp, 1 Scroll, 2 Preset, 3 Snapshot (research the MODE switch's call; stock CC 71).
+   - CC 38–40: Knobs 1–3 absolute, as stock CC 75–77 (find their handler and call it). CC 41/42: Upper/Lower relative turns
+     (65–127 clockwise clicks, 0–63 anticlockwise, 64 none) as knob events in the key queue.
+   - Emulator tests, then a RAM test on the unit with screenshots.
+2. **Stadium-style mixer map:** Output Mixer > MIDI CCs becomes Off / Stadium map (the 82–119 and 90–127 windows go);
+   channels 3 Main, 4 Send, 5 Phones, 6 In Block; CC 11/12 the output's L/R level, 13–16 A L, A R, B L, B R into L, 17–20
+   into R (In Block: Input L/R, Return L/R); 0–127 across a level's range as the window did; quiet on the Base channel.
+3. **On-screen message** when a CC or pedal is learned or forgotten (research the stock's popup drawing).
+4. Later: the fork's block knobs under stock Controller Assign; a real EXP pedal test.
+
 ## Not verified
 
 - Whether Stadium CC 38–45 and Helix CC 75–80 are absolute: the manuals say only "0–127".

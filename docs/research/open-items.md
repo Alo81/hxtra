@@ -48,7 +48,8 @@ Design and findings: [features/io-mixer.md](features/io-mixer.md), [features/mix
    the mixer's levels. To research: how stock MIDI/controller assignments are stored and whether a virtual ID can be a target.
    The user's details (2026-11-30): assignments are **global**; Learn starts by **holding the level's knob press and sending
    a CC**. **Built (2026-12-01)** for the Mixer page's levels, kept in HXtra's store; ACTION held and a knob press forgets
-   ([features/mixer-screen.md](features/mixer-screen.md#midi-learn-verified-on-unit-2026-12-01-learn-use-reboot-forget)); verified on the unit.
+   ([features/mixer-screen.md](features/mixer-screen.md), "MIDI Learn"); verified on the unit. Then for every HXtra setting in
+   Global Settings (7e48932): emulated only, the unit's plug was off before its run.
 2. Input Mixer levels are stored in bits 24..30 of containers 114, 115, 116, 132, 63, 74, 78, 101. **Answered (2026-11-30):
    not accepted; find another place** for them. It must be safe if the unit goes back to stock firmware and survive a
    power-cycle; per-preset storage (e.g. on the Input block) is acceptable; a file of the fork's own on the unit only once its

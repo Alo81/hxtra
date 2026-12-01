@@ -95,12 +95,12 @@ back the bottom half too; the layout and fonts (screenshots with HX_SCREEN_MIRRO
   [verified on unit: FS8 Function = Mixer, FS3 held, Main L shown; FS8 put back to Stomp 8.]
 - **MIDI**: the window is 38 CCs, the Input Mixer's levels last; a CC repaints Global Settings while it shows.
 
-## MIDI Learn [verified on unit, 2026-12-01: learn, use, reboot, forget]
+## MIDI Learn [verified on unit, 2026-12-01: the Mixer page's levels, CC and EXP: learn, use, reboot, forget]
 
 The user's design (2026-11-30): hold a level's knob and send a CC; the assignments are global.
 
-- **Learn:** on a drawn Mixer page, a knob's press (Knobs 1..3, the Lower and Upper Knob) puts its level's ID in `ml_held`
-  (`src/m4/usb_monitor.s`) until any key's release. The press still does what it did (the reset, or 0 dB <-> Off at the default).
+- **Learn:** on a drawn Mixer page, a knob's press (Knobs 1..3, the Lower and Upper Knob) puts its level's ID in `virt_held`
+  (`src/m4/virtual_settings.s`) until any key's release. The press still does what it did (the reset, or 0 dB <-> Off at the default).
   The next MIDI CC that reaches `um_midi` while a level is held is bound to it, and its value is applied at once, so the level
   follows the controller straight away. One binding a press.
 - **Use:** a learned CC sets its level exactly as the Mixer's CC window does (round(value × 73 / 127), one code to the DSP, the
@@ -115,9 +115,19 @@ The user's design (2026-11-30): hold a level's knob and send a CC; the assignmen
   and the lookup still gets each move, so the pedal keeps whatever the preset assigns it (unlike a learned CC, which only drives
   its level). With the byte `0x281281e8` set the listener takes another branch, `0x28ddf6dc`, and never reaches
   `um_exp` [hypothesis: that byte is Controller Assign's own learn mode]. Forget is the same ACTION + knob press.
-- **Storage:** HXtra's store (Globals file 7, `tools/features/hxtra_store.py`), record tag 2: 130 bytes, one a CC 0..127, then
-  EXP 1 and EXP 2; each the level's index in the window's order + 1 (0: none). A 128-byte record from `HXtra_learn_2` reads as
-  before, with no pedal learned. Read on the first CC after the store has loaded; written after the next settings
+- **Every HXtra setting in Global Settings** (7e48932) [verified offline: emulated, `tests/test_virtual_settings.py`,
+  `tests/test_usb_monitor.py`; built as `HXtra_glearn_1.hxf` (md5 `2c0e05b9…`), not run on the unit yet]: a knob held down on
+  any virtual setting in a stock-drawn section (Path A Out, Tap LED Color, the Input Mixer's levels and On, the long-press
+  functions, Poly Idle, ...) arms Learn the same way: `virt_click` puts its ID in `virt_held`; ACTION held and the knob pressed
+  lets its controllers go and does nothing else. Stock settings are not learnable. A learned level keeps its one-code path; any
+  other setting goes through `virt_pos`, round(position × its max) (an Off/On: CC 64 and up is On), and when that changed,
+  through `CHANGED` with a view no section matches (`ml_view`, +0xa = 0xff): the stock repaint returns at once and the features
+  chained after it (`um_changed` for Path A Out and Output Mixer, `tap_changed`) hear it as a turn. Global Settings is repainted
+  when it is showing. `usb_monitor.py` fills the engine's `virt_forget` at build time (`Patch.cave_put`); builds without Learn
+  assemble the engine as before (`VIRT_LEARN` 0; the pinned `test_sidechain_build` md5 holds).
+- **Storage:** HXtra's store (Globals file 7, `tools/features/hxtra_store.py`), record tag 2: 130 bytes, one a source (CC
+  0..127, then EXP 1 and EXP 2); each the learned setting's ID − 0xcb (0: none; the virtual IDs 0xcc..0x17d fit a byte). Before
+  7e48932 a byte was a level's index + 1; only test units ever held such a record (this unit's is all zero after the tests). Read on the first CC after the store has loaded; written after the next settings
   save job when it changed. A stock boot never reads it.
 - **On the unit** [verified on unit, 2026-12-01, `HXtra_learn_2.hxf` (md5 `959c8e1e…`, 54edc8c), RAM runs writing file 7's sectors only, the mixer Off, driven over USB input with `tools/unit/cc.py`]: on the Main L page, Knob 2 (A Right) held down and CC 20 = 127 sent set A Right to +12 dB; released, CC 20 = 64 set it to −24 dB (37 steps) and an unlearned CC 21 changed nothing. After a reboot, CC 20 = 127 set A Right to +12 dB with no learning. ACTION held and Knob 2 pressed: A Right kept +12 dB, no action panel opened, and CC 20 = 0 no longer moved it; after another reboot CC 20 still did nothing.
 - **A bug it found:** `HXtra_learn_1` came up without HXtra's USB commands (mirror and input refused, error -45, "no handler"). The Learn block emptied `usb_monitor.s`'s last literal pool, so `um_ctx` fell on an unaligned address, and `um_levels`' `stmia` there faults on the M4 (unicorn does not trap it). Fixed by aligning the words (54edc8c); `test_the_words_stm_and_ldm_take_are_aligned`.
@@ -128,5 +138,4 @@ The user's design (2026-11-30): hold a level's knob and send a CC; the assignmen
   go (EXP 2 at 0.0 left +12 dB). [verified offline: emulated, `test_a_held_level_takes_an_exp_pedal_and_the_stock_still_gets_every_move`]
   the stock lookup still gets every move with the same arguments. Not checked on the unit: a real pedal (its driver queuing the
   same class 6 events), and a preset's own EXP assignment still following a learned pedal.
-- **Not built:** Learn from the stock Global Settings sections (the Input Mixer's), feedback on screen when a CC or pedal is
-  learned or forgotten, a "forget all".
+- **Not built:** feedback on screen when a CC or pedal is learned or forgotten, a "forget all", Learn for stock settings.

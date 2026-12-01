@@ -132,14 +132,22 @@ MIDI controller can work the panel.
   - The Globals store (eMMC sector `0x1ee13`) has **8 files of 20 sectors** (10 KiB; two ping-pong copies of about 5 KiB each,
     with a length, sequence number and CRC: the fixed-slot store of [m4/presets.md](m4/presets.md)). The stock save worker
     (`0x28e1ee68` -> `0x28de9748(file)`) writes **files 0, 1, 2, 4 and 5 only**, and the boot reads back 2, 0 and 1
-    [verified offline]. Files 3, 6 and 7 are never written by it.
+    [verified offline]. **File 3 is the "SetlistDirectory"** (another writer, `0x28deeef0`: read at boot by `0x28df1d04`,
+    rewritten on a setlist rename `0x28df11c4` or a bad read, deleted by the "Resetting Presets and IRs" boot reset
+    `0x28df1018`): not ours. **Files 6 and 7 are never opened for writing or deleted by any stock path**, and nothing wipes
+    the whole Globals store (no format or CRC/version wipe in `fs_init`; the delete-all `0x28daa558` and the factory restore
+    `0x28d9cb10` are used on other stores only; "Resetting Globals" rewrites files 0, 1, 2, 4, 5 and erases nothing).
+    The one stock reader of 6 and 7 is HX Edit's whole-store dump (`0x28e19f94` -> `0x28e15f70`, every file 0..7, read
+    only); no stock path writes a store from HX Edit by that registry. [verified offline, 2026-11-30: every caller of the
+    four open wrappers and of the delete functions; the Globals fs objects are `0x2821e0fc` (settings) and `0x2822a240`
+    (the name registry's "Globals")]
   - **Proposal: an HXtra file, Globals file 7.** The M4 would write it with the stock store calls (open `0x28daaad8`, write
     `0x28daa368`, commit `0x28daa1e4`), which keep two copies and a CRC, so a power cut during a write leaves the last good copy.
     Stock firmware never reads it, so going back to stock just leaves it unused, and coming back to HXtra finds it again.
     It would hold the MIDI Learn and pedal assignments and the Input Mixer's levels (room for far more).
-  - **To check before using it:** that nothing in the stock firmware opens files 3, 6 or 7 (every call of the open function
-    with the Globals store; a factory reset or a firmware update may erase the whole store, which would also reset ours: fine,
-    but to be told); and on the unit, with a RAM run, that a write survives a power-cycle and a stock boot.
+  - **Still open:** what HX Edit does with a non-empty file 7 in its dump (whether it asks for that dump at all, e.g. in a
+    backup); whether the Line 6 Updater's flash erases the Globals sectors; and, on the unit with a RAM run (needs the user's
+    yes: it writes flash), that a write survives a power-cycle and a stock boot.
 
 ## Test presets
 

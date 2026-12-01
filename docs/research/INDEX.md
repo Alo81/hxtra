@@ -56,6 +56,7 @@ Before writing anything, read [conventions.md](conventions.md): the status tags,
 | [sharc/usb-routing.md](sharc/usb-routing.md) | the app graph `HelixStomp_App`: input/output select, USB trim, phones and volume routing parameters; the M4's load-time rewrite of Output select; what reaches USB; blob 1 cannot change; how parameter maps turn values into DSP calls; the app's members in blob 0 | anything about where audio goes: outputs, Send, USB channels, monitoring; before touching blob 1 or the app's parameters |
 | [sharc/cores/compressors.md](sharc/cores/compressors.md) | the compressor cores `0x271a`, `0x2719`, `0x2710`: which block uses which, wiring, pids, init values, the Deluxe core's loop | metering or changing a compressor |
 | [open-items.md](open-items.md) | the fork's work in progress: branches, open decisions, unit checks still to do, research leads, the user's mixer design answers | before continuing any fork work, on any machine |
+| [open-items-history.md](open-items-history.md) | closed decisions and finished rounds moved out of open-items.md | when an old decision or result is needed |
 | [sharc/ddr2-speed.md](sharc/ddr2-speed.md) | DDR2 against internal RAM on the unit (code, loops and the instruction cache, data); where internal RAM goes; the hot/cold split of the stock code and its counters; the DSP's scheduler (an idle loop, the block graph and background tasks) and how a block's time divides, per preset | freeing internal DSP RAM (fork #6), moving code to DDR2, or judging DSP headroom beyond the M4's cost table |
 
 ## Features

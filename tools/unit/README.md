@@ -12,6 +12,7 @@ Run them from the repo root. QA steps are in [QA.md](../../QA.md).
 | File | Does |
 | --- | --- |
 | `hx.sh` | `source tools/unit/hx.sh`, then `press`, `turn`, `hold`, `shot NAME`, `waitup` (after a RAM load), `openglobal` |
+| `scenario.py` | a whole unit test in one process and one USB session: `boot IMAGE [WRITES]` (RAM run, then waits), controls, `cc`, `learn`, `forget`, `exp`, `wait`, `shot LABEL`, `@macros` (`@gs`, `@mixer`, `@mixer2`, `@mainl`); returns one labelled contact sheet of the shots (`build/scenarios/RUN/sheet.png`) |
 | `testpresets.py` | the standard test presets as edit-buffer files (see Test presets) |
 | `models.py` | the unit's models as presets name them, read from the stock firmware: `find`, `show ID` (parameters, defaults, ranges, DSP cost), `block ID` (a default block for a preset) |
 | `preset.py` | `list`, `current`, `load N` (0-based; loading the current one reloads it) |

@@ -188,7 +188,11 @@ um_changed:                         @ after the Global Settings slot repaint CHA
     b um_apply
 
 .thumb_func
-um_page:                            @ after the Global Settings page repaint: a click's reset to the default comes this way
+um_page:                            @ after the Global Settings page repaint (panel): a click's reset to the default comes this way
+.if LEARN
+    adr.w r12, ml_panel             @ the panel, for ml_apply's repaint of a learned setting's slot
+    str r0, [r12]
+.endif
     b um_apply
 
 um_apply:                           @ sends path A's destination again when it is Main or Send and the setting wants another, or another mode
@@ -473,15 +477,20 @@ ml_apply:                           @ r0 a learned setting's ID, r1 its controll
     blx r3
     cmp r0, #1
     bne 2f
-    adr.w r0, ml_view
-    mov r1, r4
-    ldr r3, =CHANGED_ALL
-    blx r3
-    movs r0, #3                     @ Global Settings showing: repainted, as um_cc_level does
+    movs r0, #3
     ldr r3, =UM_IS_CURRENT
     blx r3
-    cbz r0, 2f
-    movs r0, #0
+    mov r6, r0
+    adr.w r0, ml_view
+    cbz r6, 3f
+    ldr r0, [r0, #-4]               @ Global Settings showing: its panel (ml_panel), so the stock repaints the setting's slot
+    cbnz r0, 3f
+    adr.w r0, ml_view
+3:  mov r1, r4
+    ldr r3, =CHANGED_ALL
+    blx r3
+    cbz r6, 2f
+    movs r0, #0                     @ and a drawn Mixer page, which the stock repaint does not know, as um_cc_level does
     movs r1, #1
     ldr r3, =UM_REDRAW
     blx r3
@@ -560,6 +569,8 @@ ml_index:                           @ r0 a setting ID -> r0 its index in the win
 
 .ltorg
 .p2align 2
+ml_panel:                           @ the Global Settings panel, as its page paint last had it (um_page); ml_view must follow it
+    .word 0
 ml_view:                            @ a view no Global Settings section matches (+0xa): CHANGED repaints nothing, and what is chained
     .byte 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff      @ after it hears the change
     .byte 0, 0, 0

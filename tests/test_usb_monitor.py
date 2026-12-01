@@ -930,6 +930,7 @@ def test_any_virtual_setting_takes_a_controller_through_virt_pos_and_changed(lea
     assert learn.m.read(MOD + learn.sym['ml_view'] + 0xa, 1) == b'\xff', 'no section: the stock repaint does nothing'
     assert len(learn.m.calls(CONTROLLERS_CC)) == stock, 'a learned CC is the setting\'s alone'
     learn.showing = 1
+    learn.apply('um_page', 0x3333)          # Global Settings painted: its panel kept
     learn.pos_changes = 0                   # the setting held that value already: nothing to hear, nothing to repaint
     redraws = len(learn.m.calls(REDRAW))
     learn.midi(20, 127)
@@ -941,6 +942,7 @@ def test_any_virtual_setting_takes_a_controller_through_virt_pos_and_changed(lea
     learn.exp(1, 0.25)
     assert learn.record[128] == path_a - B and learn.record[20] == 0, 'one controller a setting'
     assert learn.positions[-1] == (path_a, 0.25) and len(learn.m.calls(REDRAW)) == redraws + 1, 'Global Settings repainted'
+    assert tuple(learn.m.calls(CHANGED_ALL)[-1])[:2] == (0x3333, path_a), 'showing: the real panel, so its slot repaints'
 
 
 def test_held_ids_outside_the_virtual_range_bind_nothing(learn):

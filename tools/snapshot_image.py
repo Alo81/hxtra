@@ -19,7 +19,7 @@ import glob
 import hashlib
 import json
 import os
-import struct
+import shutil
 import subprocess
 import sys
 import time
@@ -33,6 +33,7 @@ DEFAULT_FLAGS = {f: '1' for f in (
 SOURCES = ('build.py', 'tools/*.py', 'tools/features/*.py', 'src/m4/**/*')
 SNAPSHOTS = (os.environ.get('HX_SNAPSHOTS'), 'F:/repos/hxtra-work/snapshots', os.path.join(ROOT, '..', 'snapshots'))
 BUILD_MINUTES = 15                  # a build lock older than this is a dead build's
+KEEP_BUILDS = 6                     # the builds kept in the cache (~80 MB each with the entries unpacked: ~160 MB)
 
 
 class Unavailable(Exception):
@@ -148,8 +149,17 @@ def build(flags=None, root=ROOT, log=None):
         with open(os.path.join(out, 'build.json'), 'w') as f:
             json.dump({'key': k, 'flags': flags, 'seconds': round(time.monotonic() - t, 1), 'commit': commit(root),
                        'built': time.strftime('%Y-%m-%d %H:%M:%S')}, f, indent=1)
+        shutil.rmtree(os.path.join(out, 'tmp'), ignore_errors=True)
         open(os.path.join(out, 'done'), 'w').close()
+    prune()
     return out
+
+
+def prune(keep=KEEP_BUILDS):
+    """Removes all but the keep newest builds from the cache."""
+    done = sorted(glob.glob(os.path.join(cache_dir(), 'build-*', 'done')), key=os.path.getmtime)
+    for d in done[:-keep]:
+        shutil.rmtree(os.path.dirname(d), ignore_errors=True)
 
 
 def commit(root=ROOT):
@@ -177,10 +187,12 @@ open(os.path.join(out, 'done2'), 'w').write('')
 def extracted(hxf):
     """The folder of hxf's entries (entryN.bin, in the eMMC's form), its Entry 0 as tools/patch_amp.py reads it
     (entry0_swapped.bin) and Entry 0's code segment (code.bin: u32 address, bytes), unpacked once per image (by its MD5) into
-    cache_dir(). The unpacking runs in a child process: decompressing an image costs ~1 GB of memory that a process does not give
-    back, which every pytest worker would otherwise hold."""
-    md5 = hashlib.md5(open(hxf, 'rb').read()).hexdigest()
-    out = os.path.join(cache_dir(), md5)
+    cache_dir() (a build's image into its build folder, which prune() removes with it). The unpacking runs in a child process:
+    decompressing an image costs ~1 GB of memory that a process does not give back, which every pytest worker would otherwise hold."""
+    if os.path.exists(os.path.join(os.path.dirname(hxf), 'build.json')):
+        out = os.path.join(os.path.dirname(hxf), 'unpacked')
+    else:
+        out = os.path.join(cache_dir(), hashlib.md5(open(hxf, 'rb').read()).hexdigest())
     if not os.path.exists(os.path.join(out, 'done2')):
         os.makedirs(out, exist_ok=True)
         with Lock(out + '.lock'):

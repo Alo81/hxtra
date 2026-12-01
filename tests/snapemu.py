@@ -2,7 +2,7 @@
 code on it (docs/research/m4/snapshot-emulator.md).
 
     s = snapemu.load('home_preset78')         # the snapshot, this checkout's build overlaid, the card served from it
-    s.call(s.sym('um_midi'), ...)             # any function, stock or HXtra's, on a stack of our own -> r0
+    s.call(s.sym('usb_monitor.s:ml_apply'), ...)   # any function, stock or HXtra's, on a stack of our own -> r0
     rgb = snapemu.screen(s)                   # the screen as the UI loop paints it
 
 The `snapshot` fixture (tests/conftest.py) is load. A snapshot (tools/unit/capture.py, a RAM run of a build with HX_MEM_READ=1)

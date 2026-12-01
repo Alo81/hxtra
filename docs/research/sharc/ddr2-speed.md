@@ -411,8 +411,9 @@ the counters:
 - **The 245 sites** are rewritten inside the stock DDR2 blocks that load them (`write_in_place`): no new blocks.
 - **The run is cut out of its stock LDR block** (`cut_pm`: the tag-5 block at `0x8c2c1`, 5,052 instructions, split in two at
   even counts, so one stock word stays loaded at each end). The copy's 2,028 bytes less the cut leave the move costing Entry 2
-  **24 bytes**. That matters more than the internal words: the full feature set (`build_img2.sh`'s) has about 250 bytes of
-  Entry 2 left, and a first version that kept the dead run in Entry 2 was 1,760 bytes over 512 KiB.
+  **24 bytes** on stock, 36 in the full build (524,056 bytes against 524,020 without the move: the GR code's block takes one
+  more header). That matters more than the internal words: the full feature set (`build_img2.sh`'s) has 268 bytes of Entry 2
+  left without the move, 232 with it, and a first version that kept the dead run in Entry 2 was 1,760 bytes over 512 KiB.
 - **`tools/block3.py`** puts the largest feature code that fits into the freed words (B0, 336 instructions), and only its data
   in Block 3: with the GR meter on, its 289 instructions go to `0x8c462`, and its Block 3 cost drops from 585 words to 150.
   So the GR meter now fits beside 3 NAM slots, alone or with the Metronome. `block3.inject` refuses Block 0 code in an image

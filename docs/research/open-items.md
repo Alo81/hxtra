@@ -88,7 +88,7 @@ to DDR2 for free; busy background code can't. Next:
    run 0x8c462..0x8c5b1 (504 words) moved to DDR2, all 245 call sites re-aimed, old run trapped (`HXtra_move_1`, NAM off).
    Verified on the unit: no stray entry in boot, 9 test presets, the 72 presets, tuner/snapshots/looper; the moved code ran
    only for the Grammatico GSG (loads, knob turns), whose output matched a reference image to 0.1 dB.
-   Done (round 6): `HX_COLD_MOVE=1` makes the move in a build, cut from its stock block (24 bytes of Entry 2); `block3.py` puts
+   Done (round 6): `HX_COLD_MOVE=1` makes the move in a build, cut from its stock block (36 bytes of Entry 2); `block3.py` puts
    the GR meter's code in the freed words, so GR fits beside 3 NAM slots. Same audio and GR meter as without it on the unit
    (`HXtra_cold_move_1` vs `HXtra_cold_ref_1`), 14 test presets and 72 user presets load. Next: more runs like it; the VISA
    cold code needs re-encoding or VISA DDR2; a web-page switch later.

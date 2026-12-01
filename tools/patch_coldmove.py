@@ -15,7 +15,7 @@ boot, 81 presets and the control paths, and the GSG's output matched an image wi
            rewritten in place in the stock DDR2 block that holds them, aimed at the copy (each checked to read as before, but
            for its target), so no new blocks for them; the run cut out of the stock block that loaded it (cut_pm: the block
            split in two, each part at an even count, so at most one stock word is kept at each end). The copy's 2,028 bytes
-           less the cut's leave the move costing Entry 2 about 24 bytes. Block 0's freed words then load nothing until a
+           less the cut's leave the move costing Entry 2 24 bytes. Block 0's freed words then load nothing until a
            feature's code goes there (tools/block3.py), as a block of its own.
 """
 import argparse

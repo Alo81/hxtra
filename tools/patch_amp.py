@@ -345,35 +345,49 @@ HEAP6_MOVED = (0x0030d100, 0x00324497)  # where expand_sharc_blob0_buffer puts S
 # loads are patched. Its new place, 0x30d100..0x324497, lies between the 0x800-word
 # block pool (0x2ab5ee..0x2eb5ee) and Heap 4 (from 0x328000); no SHARC code names
 # any address there. The enlarged buffer ends at 0x2ab200, before Heap 7 (0x2ab244).
+def _visa_word_index(w, parcel):
+    """The index in Entry 2's words w of the word holding VISA parcel `parcel`, in the tag-3 block that loads it."""
+    i = 384
+    while i + 3 <= len(w):
+        tag, cnt, addr = w[i:i + 3]
+        assert tag != 0, f'no tag-3 block loads {parcel:#x}'
+        if tag == 3 and addr <= parcel < addr + cnt:
+            return i + 3 + ((parcel - addr) >> 1)
+        i += 3 + {5: ((cnt + 1) & ~1) * 3 // 2, 4: cnt, 3: (cnt + 1) // 2, 6: cnt * 2, 10: cnt, 9: cnt}.get(tag, 0)
+    raise AssertionError(f'no tag-3 block loads {parcel:#x}')
+
+
 def expand_sharc_blob0_buffer(e2_raw_bytes):
     """Expand the SHARC DSP's Blob 0 buffer in Entry 2 from 0x77aac (490,156 words) to 0x8ee00
     (585,216 words, covering 0x0021c400..0x002ab200) so the SHARC accepts an expanded
     Blob 0 at boot, and move SHARC Heap 6 (0x17397 words), which the enlarged buffer
     would overlap, from 0x00293eac..0x002ab243 to free DDR2 at 0x0030d100..0x00324497."""
     w = list(struct.unpack('<%dI' % (len(e2_raw_bytes) // 4), e2_raw_bytes))
+    # the words found by the VISA addresses they load (stock: w[37192], w[41966]), so blocks before them may change size
+    sz, h6 = _visa_word_index(w, 0x176388), _visa_word_index(w, 0x1788b7)
 
     # 1. the buffer size: R0 = 0x00077aac -> R0 = 0x0008ee00
-    pair_6384 = (w[37192], w[37193])
+    pair_6384 = (w[sz], w[sz + 1])
     assert pair_6384 in ((0x0f000007, 0x7aac1901), (0x0f000008, 0xee001901)), \
-        f'unexpected buffer size words at w[37192..37193]: {pair_6384[0]:#010x}, {pair_6384[1]:#010x}'
-    changed = (pair_6384 == (0x0f000007, 0x7aac1901) or w[41966] == 0x00293eac)
-    w[37192] = 0x0f000008
-    w[37193] = 0xee001901
+        f'unexpected buffer size words at w[{sz}..{sz + 1}]: {pair_6384[0]:#010x}, {pair_6384[1]:#010x}'
+    changed = (pair_6384 == (0x0f000007, 0x7aac1901) or w[h6] == 0x00293eac)
+    w[sz] = 0x0f000008
+    w[sz + 1] = 0xee001901
 
     # 2. Heap 6 0x293eac..0x2ab243 -> 0x30d100..0x324497
-    #    w[41966]: R23 = 0x00293eac (its start and current pointer)
-    #    w[41971]: R19 = 0x002ab243 (its end)
+    #    w[h6]: R23 = 0x00293eac (its start and current pointer)
+    #    w[h6 + 5]: R19 = 0x002ab243 (its end)
     #    w[41975..41976]: R4 = 0x00293eac (the start of the clear)
-    tup_87c1 = (w[41966], w[41971], w[41975], w[41976])
+    tup_87c1 = (w[h6], w[h6 + 5], w[h6 + 9], w[h6 + 10])
     assert tup_87c1 in (
         (0x00293eac, 0x002ab243, 0x0f040029, 0x3eac727e),
         (0x00293eac, 0x002c3397, 0x0f04002a, 0xc000727e),
         (0x0030d100, 0x00324497, 0x0f040030, 0xd100727e),
-    ), f'unexpected Heap 6 words at w[41966,41971,41975..41976]: {[hex(x) for x in tup_87c1]}'
-    w[41966] = 0x0030d100
-    w[41971] = 0x00324497
-    w[41975] = 0x0f040030
-    w[41976] = 0xd100727e
+    ), f'unexpected Heap 6 words at w[{h6}, +5, +9, +10]: {[hex(x) for x in tup_87c1]}'
+    w[h6] = 0x0030d100
+    w[h6 + 5] = 0x00324497
+    w[h6 + 9] = 0x0f040030
+    w[h6 + 10] = 0xd100727e
 
     return struct.pack('<%dI' % len(w), *w), changed
 

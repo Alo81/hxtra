@@ -13,8 +13,10 @@ boot, 81 presets and the control paths, and the GSG's output matched an image wi
   Entry 2: the run, copied word for word to COLD_DDR2 at the top of the DDR2 code room (tools/block3.py), its absolute
            addresses inside the run moved (each copied instruction checked to read as the old text, moved); the 245 sites
            rewritten in place in the stock DDR2 block that holds them, aimed at the copy (each checked to read as before, but
-           for its target). Costs Entry 2 only the copy's block: no new blocks for the sites.
-The old run is left as it was; the features block3.py puts there overwrite it.
+           for its target), so no new blocks for them; the run cut out of the stock block that loaded it (cut_pm: the block
+           split in two, each part at an even count, so at most one stock word is kept at each end). The copy's 2,028 bytes
+           less the cut's leave the move costing Entry 2 about 24 bytes. Block 0's freed words then load nothing until a
+           feature's code goes there (tools/block3.py), as a block of its own.
 """
 import argparse
 import os
@@ -158,6 +160,29 @@ def write_in_place(e2_raw, sw=None, pm=None):
     return struct.pack('<%dI' % len(w), *w) + e2_raw[len(w) * 4:]
 
 
+def cut_pm(e2_raw, lo, hi):
+    """Entry 2's raw payload with 48-bit addresses [lo, hi) no longer loaded: the one stock tag-5 block holding them split
+    into the part below and the part above, each widened to an even count (so neither needs a pad instruction)."""
+    import patch_amp as pa
+    import visa_dis as vd
+    w = list(struct.unpack('<%dI' % (len(e2_raw) // 4), e2_raw[:len(e2_raw) // 4 * 4]))
+    i = 384
+    while i + 3 <= len(w):
+        tag, cnt, addr = w[i:i + 3]
+        assert tag != 0, f'no tag-5 block loads {lo:#x}..{hi:#x}'
+        n = vd._WORDS.get(tag, lambda c: 0)(cnt)
+        if tag == 5 and addr <= lo and hi <= addr + cnt:
+            break
+        i += 3 + n
+    assert cnt % 2 == 0, 'an even block'
+    b = struct.pack('<%dI' % n, *w[i + 3:i + 3 + n])
+    ins = [int.from_bytes(b[6 * k:6 * k + 6], 'little') for k in range(cnt)]
+    end, top = lo + ((lo - addr) & 1), hi - ((addr + cnt - hi) & 1)
+    new = (pa.pack_init_l48(addr, ins[:end - addr]) if end > addr else []) +           (pa.pack_init_l48(top, ins[top - addr:]) if top < addr + cnt else [])
+    w[i:i + 3 + n] = new
+    return struct.pack('<%dI' % len(w), *w) + e2_raw[len(e2_raw) // 4 * 4:]
+
+
 def applied(e2_raw, stock=None):
     """Whether Entry 2 (raw payload) has the move: its first site aimed at the copy."""
     import block3
@@ -184,10 +209,11 @@ def patch_coldmove(l6ia_bytes, stock=None, log=print):
         assert [now.sw[a + i] for i in range(3)] == [stock.sw[a + i] for i in range(3)], f'site {a:#x} changed before this step'
         for i, v in enumerate(aimed(stock, a, t, new + t - SPAN[0])):
             sw[a + i] = v
-    e2 = write_in_place(e2, sw=sw)
+    e2 = cut_pm(write_in_place(e2, sw=sw), *block3.B0)
     ldr = block3.ddr2_ldr(new, copy_words(stock, new))
     log(f'[+] Entry 2: {SPAN[0]:#x}..{SPAN[1]:#x} ({SPAN[1] - SPAN[0] + 1} instructions) moved to DDR2 {new:#x}; '
-        f'{len(sm)} call sites to {len(entries(sm))} entries re-aimed in place')
+        f'{len(sm)} call sites to {len(entries(sm))} entries re-aimed in place; '
+        f'the run cut from the stock block')
     out, _, _ = pa.l6ia.rebuild_archive(l6ia_bytes, {2: pa.l6ia.swap32(pa.inject_sharc_ldr_blocks(e2, ldr))})
     return out
 

@@ -102,11 +102,13 @@ def test_the_copy_is_in_ddr2_and_nothing_else_changes():
     data, out, img = moved()
     new = block3.COLD_DDR2
     assert [ddr2_isa(img, new + k) for k in range(336)] == pc.copy_words(stock(), new)
-    assert all(img.pm.get(a) == w for a, w in stock().pm.items())          # the old run stays until a feature overwrites it
+    lo, hi = block3.B0
+    assert all(img.pm.get(a) == w for a, w in stock().pm.items() if not lo < a < hi - 1)   # the run's ends may stay loaded
+    assert not any(a in img.pm for a in range(lo + 1, hi - 1))                                # the rest loads nothing
     sm = pc.sites(stock())
     changed = [a for a, v in stock().sw.items() if img.sw.get(a) != v]
     assert len(changed) == 490 and all(any(s <= a < s + 3 for s in sm) for a in changed)
-    assert len(e2(out)) - len(e2(data)) < 2100                             # the copy's block only: the sites are in place
+    assert len(e2(out)) - len(e2(data)) <= 36                              # the copy's block less the cut: the sites in place
 
 
 @pytest.mark.firmware
@@ -133,16 +135,20 @@ def test_applied_tells_a_moved_image_from_stock():
 
 
 @pytest.mark.firmware
-def test_inject_writes_block_0_code_in_place_and_the_rest_as_new_blocks():
+def test_inject_loads_block_0_code_into_a_moved_image():
     import patch_amp as pa
     _, out, _ = moved()
     code = [0x0f7100000001 + k for k in range(289)]
-    other = pa.pack_init_l32(0xe7c05, [1, 2, 3])
-    raw = block3.inject(e2(out), pa.pack_init_l48(0x8c462, code) + other)
-    assert len(raw) - len(e2(out)) == len(other) * 4                      # the code cost nothing
-    img = vd.parse_entry2(raw)
+    img = vd.parse_entry2(block3.inject(e2(out), pa.pack_init_l48(0x8c462, code)))
     assert [img.pm[0x8c462 + k] for k in range(289)] == code and img.pm[0x8c462 + 289] == 0     # pack_init_l48's pad NOP
-    assert img.pm[0x8c462 + 290] == stock().pm[0x8c462 + 290] and [img.dm[0xe7c05 + k] for k in range(3)] == [1, 2, 3]
+
+
+@pytest.mark.firmware
+def test_cut_pm_keeps_every_other_word_of_the_block():
+    raw = e2(moved()[0])
+    img = vd.parse_entry2(pc.cut_pm(raw, 0x8c500, 0x8c510))
+    assert not any(a in img.pm for a in range(0x8c501, 0x8c50f))
+    assert all(img.pm.get(a) == w for a, w in stock().pm.items() if not 0x8c501 <= a < 0x8c50f)
 
 
 @pytest.mark.firmware

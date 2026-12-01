@@ -11,9 +11,9 @@
 // the stock writers clip. Main's ch 0 is Main L [verified on unit, 2026-11-29: the mixer's L/R came out swapped on Main and on
 // bus A with ch 1 taken as L], the Send's ch 0 Send L [verified on unit]; the phones' ch 0 is taken as L
 // [hypothesis]. The Volume knob turns every jack: bus A reaches the writers past Main's Level gains, so A carries Main's level
-// already, and B gets VOL_T (main_send.asm: Main's level this block) on Main, the Send and, in phones mode 1, the phones. In phones
-// mode 0 (X_PHM) the phones take their own level instead, A with Main's taken out (PH / VOL_T, at most 1); a row on the phones is
-// then used only in a block where the phones' level was found (the Level gain that ran last before a phones writer wrote its
+// already, and B gets VOL_T (main_send.asm: Main's level this block) on Main and the Send. The phones take their own level
+// instead, A with Main's taken out (PH / VOL_T, at most 1); a row on the phones is used only in a block where the phones' level
+// was found (the Level gain that ran last before a phones writer wrote its
 // input, as main_send.asm finds Main's), and otherwise the phones stay stock. Every level change ramps over the block.
 // The meters (src/m4/mixer_meter.s shows them): after the phones' ch 1, the end of a block, X_METER takes each jack channel's
 // peak from its words as they leave (whether a row rewrote them or the stock writer left them), and the Input Mixer's reads give
@@ -34,7 +34,7 @@
 .equ TINY, 0x35800000                   // 2^-20: Main's level under it counts as none, and the phones' A ratio as 1
 .equ LVL_MIN, 0x497423F8                // 999999.5: a level code, 1000000 + 128 * crosspoint + step (tools/patch_usbmon.py level_code)
 .equ LVL_BASE, 0x49742400               // 1000000.0
-.equ N_XP, 24                           // crosspoints: 6 rows of 4 sources; crosspoint N_XP is the phones' mode (step 0 or 1)
+.equ N_XP, 24                           // crosspoints: 6 rows of 4 sources; crosspoint N_XP is unused (it was the phones' mode)
 .equ STEP_0DB, 61                       // step n > 0 is n - 61 dB: -60..+12; step 0 is silence
 .equ DB2LOG2, 0x3E2A1499                // 1 / 6.0206: dB to powers of 2
 .equ P1, 0x3F317218                     // 2^f ~ 1 + f (P1 + f (P2 + f P3)) for -1 < f <= 0 (fx_gate.asm's)
@@ -66,7 +66,6 @@
 X_ON:     .space 1                      // the Mixer setting: 1 On
 X_PHOK:   .space 1                      // 1 when this block's phones' level was found
 X_PT:     .space 1                      // the phones' level this block (linear)
-X_PHM:    .space 1                      // the phones' mode: 0 their own level (Headphones), 1 the knob, as Main
 X_I0:     .space 1
 X_SAVE:   .space 16
 X_A:      .space 32                     // bus A this block: the Main writer's input, ch 0 (Main L) then ch 1 (Main R)
@@ -293,17 +292,14 @@ x_rowloop:
     R0 = DM(2, I5);
     R0 = PASS R0;
     IF EQ JUMP x_next;                  // not in use: as the stock writer left it
-    // the row's factors: F2 for A, F3 for B. The knob on every jack: A carries Main's level already, B gets VOL_T (Main, Send,
-    // and the phones in mode 1); the phones in mode 0: min(PT / VOL_T, 1), PT
+    // the row's factors: F2 for A, F3 for B. The knob on every jack: A carries Main's level already, B gets VOL_T (Main and
+    // Send); the phones: min(PT / VOL_T, 1), PT
     R2 = UNITY;
     F3 = DM(VOL_T);
     R0 = DM(3, I5);
     R1 = 2;
     COMP(R0, R1);
     IF NE JUMP x_factors;               // Main or Send
-    R0 = DM(X_PHM);
-    R0 = PASS R0;
-    IF NE JUMP x_factors;               // the phones on the knob, as Main
     R0 = DM(X_PHOK);
     R0 = PASS R0;
     IF EQ JUMP x_next;                  // no phones' level this block: the phones stay stock
@@ -545,7 +541,7 @@ xc_lvl:                                 // F0 the code: 1000000 + 128 * crosspoi
     R1 = N_XP;
     COMP(R0, R1);
     IF GT JUMP xc_in;                   // the Input Mixer's, or none
-    IF EQ JUMP xc_phm;
+    IF EQ JUMP xc_ret;                  // N_XP: no longer used
     R1 = 3;
     R12 = R0 AND R1;                    // its source
     R0 = LSHIFT R0 BY -2;               // its row: X_ROWS + ROW * row + 6 + source
@@ -617,8 +613,6 @@ xc_out:                                 // N_XP + 2 + N_IN + row: that row's out
     R0 = R0 + R1;
     I4 = R0;
     JUMP xc_conv;
-xc_phm:
-    DM(X_PHM) = R8;
 xc_ret:
     R0 = 0;
     I12 = DM(M7, I6);

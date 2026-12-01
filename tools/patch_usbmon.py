@@ -89,7 +89,7 @@ MIX_JACKS = {'main_l': ('MAIN_BUF', 0, 0), 'main_r': ('MAIN_BUF', 1, 0), 'send_l
 MIX_STOCK = {'main_l': (1, 0, 0, 0), 'main_r': (0, 1, 0, 0), 'send_l': (0, 0, 1, 0), 'send_r': (0, 0, 0, 1),
              'phones_l': (1, 0, 0, 0), 'phones_r': (0, 1, 0, 0)}
 LEVEL_BASE, STEP_0DB, STEPS = 1000000, 61, 74       # io_mix.asm's level codes: step 0 silence, n > 0 n - 61 dB (-60..+12)
-PHONES_MODE = len(MIX_DESTS) * len(MIX_SOURCES)     # the crosspoint whose step is the phones' mode: 0 Headphones, 1 the knob
+PHONES_MODE = len(MIX_DESTS) * len(MIX_SOURCES)     # a crosspoint io_mix.asm ignores: the phones' mode, removed (user, 2026-11-30)
 IN_SIDES, IN_SOURCES = ('l', 'r'), ('main_l', 'main_r', 'return_l', 'return_r')     # the Input Mixer's rows and inputs (X_IN)
 IN_FIRST = PHONES_MODE + 1                          # its crosspoints: IN_FIRST + 4 side + input
 INPUT_ON = IN_FIRST + len(IN_SIDES) * len(IN_SOURCES)   # the crosspoint whose step is Input Mixer On (0 or 1)
@@ -129,11 +129,6 @@ def input_on_code(on):
 def poly_code(idle):
     """The value that holds the Poly engine's analysis (True: every Poly-engine block is bypassed) or lets it run."""
     return LEVEL_BASE + 128 * POLY_IDLE + int(bool(idle))
-
-
-def phones_code(knob):
-    """The value that sets the phones' mode: on the knob as Main (True), or their own Headphones level (False)."""
-    return LEVEL_BASE + 128 * PHONES_MODE + int(bool(knob))
 
 
 def input_chain(env=os.environ):

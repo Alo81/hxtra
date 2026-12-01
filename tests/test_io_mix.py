@@ -314,7 +314,7 @@ def test_a_level_code_sets_one_level():
 
 def test_every_crosspoint_has_its_own_code():
     codes = {pu.level_code(d, src, 0) for d in pu.MIX_DESTS for src in pu.MIX_SOURCES}
-    assert len(codes) == 24 and max(codes) < 2 ** 24 and pu.phones_code(True) not in codes
+    assert len(codes) == 24 and max(codes) < 2 ** 24 and pu.LEVEL_BASE + 128 * pu.PHONES_MODE + 1 not in codes
     for bad in (-61, 13, 0.5):
         with pytest.raises(ValueError):
             pu.level_code('main_l', 'a_l', bad)
@@ -336,20 +336,17 @@ def test_merged_paths_reach_every_jack_at_run_time():
 
 def test_the_knob_turns_every_jack():
     dsp = build('main_l=b_l;send_l=b_l,a_l;phones_l=b_l')
-    s, syms = dsp
-    set_level(s, syms, pu.phones_code(True))
     block(dsp, (AL, AR), (BL, BR), main_level=0.5, phones_level=0.25)
     out = block(dsp, (AL, AR), (BL, BR), main_level=0.5, phones_level=0.25)
     assert near(out['main'][0], [x * 0.5 for x in BL])
     assert near(out['send'][0], [a + 0.5 * b for a, b in zip(AL, BL)])      # A has the knob in it already
-    assert near(out['phones'][0], [x * 0.5 for x in BL])                    # on the knob: the Headphones level not used
+    assert near(out['phones'][0], [x * 0.25 for x in BL])                   # the phones: their own level
 
 
-def test_the_phones_mode_goes_back_to_their_own_level():
+def test_the_old_phones_mode_code_changes_nothing():
     dsp = build('phones_l=b_l')
     s, syms = dsp
-    set_level(s, syms, pu.phones_code(True))
-    set_level(s, syms, pu.phones_code(False))
+    set_level(s, syms, pu.LEVEL_BASE + 128 * pu.PHONES_MODE + 1)          # what put the phones on the knob before
     block(dsp, (AL, AR), (BL, BR), main_level=0.5, phones_level=0.25)
     out = block(dsp, (AL, AR), (BL, BR), main_level=0.5, phones_level=0.25)
     assert near(out['phones'][0], [x * 0.25 for x in BL])
@@ -450,7 +447,7 @@ def test_input_mixer_off_again_is_stock_again():
 
 
 def test_input_codes_are_their_own():
-    outputs = {pu.level_code(d, x, 0) for d in pu.MIX_DESTS for x in pu.MIX_SOURCES} | {pu.phones_code(True)}
+    outputs = {pu.level_code(d, x, 0) for d in pu.MIX_DESTS for x in pu.MIX_SOURCES} | {pu.LEVEL_BASE + 128 * pu.PHONES_MODE + 1}
     inputs = {pu.input_code(side, n, 0) for side in pu.IN_SIDES for n in pu.IN_SOURCES}
     assert len(inputs) == 8 and not inputs & outputs and pu.input_on_code(True) not in inputs | outputs
     dsp = build('1')

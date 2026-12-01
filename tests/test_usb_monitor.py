@@ -860,3 +860,14 @@ def test_the_learn_build_takes_the_store():
     inc = um.io_mix_inc(True, {'hs_get': 0x28e61000, 'hs_put': 0x28e61100, 'hs_data': 0x28e61200})
     assert '.equ LEARN, 1\n' in inc and '.equ HS_GET, 0x28e61001\n' in inc and '.equ HS_DATA, 0x28e61200\n' in inc
     assert '.equ LEARN, 0\n' in um.io_mix_inc(True, None) and '.equ LEARN, 0\n' in um.io_mix_inc(False, None)
+
+
+@pytest.mark.parametrize('store', [None, {'hs_get': 0x28e61000, 'hs_put': 0x28e61100, 'hs_data': 0x28e61200}])
+def test_the_words_stm_and_ldm_take_are_aligned(m4emu, store):
+    """um_ctx takes stmia/ldmia, which fault on the M4 at an unaligned address (unicorn does not): HXtra_learn_1 put it at +0x50a,
+    and the faulting boot left the unit without HXtra's USB commands."""
+    for mixer in (True, False):
+        _, sym = m4emu.assemble('src/m4/usb_monitor.s', MODS, IDS, virt_set=VSET, inc={'io_mix.inc': um.io_mix_inc(mixer, store if mixer else None)})
+        for name in ('um_sent', 'um_ctx', 'ml_held'):
+            if name in sym:
+                assert sym[name] % 4 == 0, (mixer, name, hex(sym[name]))

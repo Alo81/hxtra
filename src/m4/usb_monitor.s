@@ -537,6 +537,7 @@ um_setting:                         @ -> r0 the setting, 0..its max
 HXTRA_SETTING_GET
 
 .ltorg
+.p2align 2                          @ um_ctx takes stm/ldm, which fault on an unaligned address: the pool above may be empty
 um_sent:                            @ what um_send last sent for path A: its destination in byte 0, the mode code in byte 1
     .word 0xffff
 .if IO_MIX

@@ -58,8 +58,9 @@ Design and findings: [features/io-mixer.md](features/io-mixer.md), [features/mix
 4. Coordinate with upstream's Phones block PR #224.
 5. Merge plan: what goes upstream from `io-mixer-page`, and in what pieces. The widened virtual IDs (`io-mixer-ids`, 0xcc..0x17d)
    need review first; everything builds on them.
-6. EXP 1/2 driving mixer levels: feasible (they reach the same controller dispatch, `0x28dde408`; io-mixer.md). **Wanted**
-   (the user, 2026-11-30).
+6. EXP 1/2 driving mixer levels: **built (2026-12-01)** as MIDI Learn sources: hold a level's knob and move the pedal; the
+   preset's own EXP assignments keep working ([features/mixer-screen.md](features/mixer-screen.md), "MIDI Learn"). Verified on
+   the unit with injected pedal moves; a real pedal is still to try.
 
 **Unit checks still to do**
 - **A stuck-levels state.** Seen once: every level change was ignored by the DSP until a reboot. Not reproduced. Next time,

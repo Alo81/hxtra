@@ -28,6 +28,7 @@ PAGE_STOCK = bytes.fromhex('2de9 f047')             # push.w {r4-r10, lr}
 
 
 MIDI_CC_CALL, CONTROLLERS_CC = 0x28d9b91a, 0x28dde408     # MIDI receive's one call for a CC not kept for a global function
+EXP_CALL = 0x28d947fe       # the EXP pedals' listener (key queue class 6, codes 0/1): its tail call CONTROLLERS_CC(table, 1/2, -, 0..1)
 
 
 def io_mix_inc(mixer, store):
@@ -47,6 +48,8 @@ def apply(p):
     p.chain_entry(PAGE, PAGE_STOCK, after=m['um_page'])
     if mixer:                       # the Output Mixer's MIDI CCs (tools/features/output_mixer.py)
         p.own_call(MIDI_CC_CALL, CONTROLLERS_CC, "MIDI receive's CC to the controller assignments", m['um_midi'])
+    if store:                       # MIDI Learn takes EXP 1/2 too
+        p.own_call(EXP_CALL, CONTROLLERS_CC, "an EXP pedal's move to the controller assignments", m['um_exp'])
     a = pm.Asm(p.next())
     a.movw_movt(12, hook.stock | 1)
     a.bw(m['um_send'])

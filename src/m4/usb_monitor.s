@@ -343,7 +343,17 @@ um_midi:                            @ owns MIDI receive's call at 0x28d9b91a of 
     subs r6, r4, r1
     cmp r6, #N_CCS - 1
     bhi um_midi_stock               @ outside the window (below it too: unsigned)
-um_midi_level:                      @ r6 the level's index in the window's order
+um_midi_level:
+    bl um_cc_level
+    add sp, #16
+    pop {r4-r6, pc}
+um_midi_stock:
+    pop {r0-r6, lr}
+    ldr.w r12, =CONTROLLERS_CC
+    bx r12
+
+um_cc_level:                        @ r6 a level's index in the window's order, r5 a controller's position 0..1 (a float's bits):
+    push {r4-r6, lr}                @ the level set to it, as a turn
     vmov s0, r5
     vldr s1, um_steps
     vmul.f32 s0, s0, s1
@@ -382,13 +392,7 @@ um_midi_level:                      @ r6 the level's index in the window's order
     movs r1, #1
     ldr r3, =UM_REDRAW
     blx r3
-1:
-    add sp, #16
-    pop {r4-r6, pc}
-um_midi_stock:
-    pop {r0-r6, lr}
-    ldr.w r12, =CONTROLLERS_CC
-    bx r12
+1:  pop {r4-r6, pc}
 
 HXTRA_SETTING_SET
 
@@ -397,9 +401,23 @@ HXTRA_SETTING_SET
 @ binds the next CC to that level, in the window's order; a level keeps one learned CC, and a learned CC wins over the window.
 @ ACTION held and the level's knob pressed lets its CC go (ml_forget), as the stock Edit view takes a parameter's controller off.
 @ The bindings are HXtra's store's record ML_TAG: a byte a CC 0..127, the level's index + 1, 0 for none. Stock MIDI receive keeps
-@ CC 0..3, 32 and 49..81 for itself, so those never come here.
+@ CC 0..3, 32 and 49..81 for itself, so those never come here. EXP 1 and 2 are learned the same way (um_exp), as CCs 128 and 129.
 .equ ML_TAG, 2
-.equ ML_CCS, 128
+.equ ML_EXP, 128                    @ EXP 1's place in the table, EXP 2's next
+.equ ML_CCS, 130
+
+.thumb_func
+um_exp:                             @ owns the EXP listener's tail call at 0x28d947fe of CONTROLLERS_CC(table, 1 or 2, -, position 0..1
+    push {r0-r6, lr}                @ as a float): a pedal learned to a level sets it too, and the stock still gets every move, so the
+    mov r5, r3                      @ pedal keeps what the preset assigns it
+    adds r0, r1, #ML_EXP - 1
+    bl ml_cc
+    subs r6, r0, #1
+    it ge
+    blge um_cc_level
+    pop {r0-r6, lr}
+    ldr.w r12, =CONTROLLERS_CC
+    bx r12
 .equ F_LOADED, 1
 
 ml_cc:                              @ r0 a CC -> r0 its learned level's index + 1, or 0; a level held on the Mixer page binds it first

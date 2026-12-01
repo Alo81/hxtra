@@ -762,12 +762,12 @@ class LearnMonitor(MixMonitor):
         self.m.stub(HS_PUT, self.hs_put)
 
     def hs_get(self, m):
-        assert (m.reg('r0'), m.reg('r2')) == (2, 128)
+        assert (m.reg('r0'), m.reg('r2')) == (2, 130)
         self.gets += 1
         if self.record is None:
             m.reg('r0', (1 << 32) - 1)
         else:
-            m.write(m.reg('r1'), self.record[:128])
+            m.write(m.reg('r1'), self.record[:130])
             m.reg('r0', len(self.record))
 
     def hs_put(self, m):
@@ -778,6 +778,13 @@ class LearnMonitor(MixMonitor):
 
     def hold(self, pid):
         self.m.write(MOD + self.sym['ml_held'], struct.pack('<H', pid))
+
+    def exp(self, pedal, position):
+        """The EXP listener's tail call CONTROLLERS_CC(table, pedal, -, position) through um_exp -> its SET_OUTPUT calls."""
+        f = struct.unpack('<I', struct.pack('<f', position))[0]
+        before = len(self.m.calls(SET_OUTPUT))
+        self.m.call(MOD + self.sym['um_exp'], 0x28125d30, pedal, 0x55, f)
+        return [tuple(c[:3]) for c in self.m.calls(SET_OUTPUT)[before:]]
 
     def held(self):
         return struct.unpack('<H', self.m.read(MOD + self.sym['ml_held'], 2))[0]
@@ -805,7 +812,7 @@ def test_a_held_level_takes_the_next_cc_and_keeps_it(learn):
     assert learn.midi(20, 127) == []
     assert learn.stored[-1] == (LEVEL_IDS[9], 73) and learn.sent[sent:] == [(3, 9, 73)], 'bound and applied at once'
     assert learn.held() == 0, 'one binding a press'
-    assert learn.puts == [bytes(20) + bytes([10]) + bytes(107)]
+    assert learn.puts == [bytes(20) + bytes([10]) + bytes(109)]
     learn.midi(20, 0)
     assert learn.stored[-1] == (LEVEL_IDS[9], 0) and len(learn.m.calls(CONTROLLERS_CC)) == stock
     learn.midi(21, 64)
@@ -839,7 +846,7 @@ def test_forget_lets_a_levels_cc_go(learn):
     learn.m.call(MOD + learn.sym['ml_forget'], LEVEL_IDS[1])     # another level: nothing to let go
     assert learn.record[25] == 4
     learn.m.call(MOD + learn.sym['ml_forget'], LEVEL_IDS[3])
-    assert learn.record == bytes(128)
+    assert learn.record == bytes(130)
     learn.midi(25, 0)
     assert learn.stored[-1] == (LEVEL_IDS[3], 73) and tuple(learn.m.calls(CONTROLLERS_CC)[-1])[2] == 25
 
@@ -871,3 +878,30 @@ def test_the_words_stm_and_ldm_take_are_aligned(m4emu, store):
         for name in ('um_sent', 'um_ctx', 'ml_held'):
             if name in sym:
                 assert sym[name] % 4 == 0, (mixer, name, hex(sym[name]))
+
+
+def test_a_held_level_takes_an_exp_pedal_and_the_stock_still_gets_every_move(learn):
+    learn.mix = 1
+    learn.send(CTX, APP, 0, MAIN)
+    assert learn.exp(1, 0.5) == [] and learn.stored == [] and learn.puts == []
+    assert tuple(learn.m.calls(CONTROLLERS_CC)[-1])[:2] == (0x28125d30, 1)
+    learn.hold(OUT_IDS[0])
+    sent = len(learn.sent)
+    learn.exp(2, 1.0)
+    assert learn.stored[-1] == (OUT_IDS[0], 73) and learn.sent[sent:] == [(3, 34, 73)]
+    assert learn.record[129] == 24 + 1 and learn.record[128] == 0 and learn.held() == 0
+    calls = learn.m.calls(CONTROLLERS_CC)
+    learn.exp(2, 0.0)
+    assert learn.stored[-1] == (OUT_IDS[0], 0)
+    assert len(learn.m.calls(CONTROLLERS_CC)) == len(calls) + 1 and tuple(learn.m.calls(CONTROLLERS_CC)[-1])[:2] == (0x28125d30, 2)
+    learn.exp(1, 1.0)
+    assert learn.stored[-1] == (OUT_IDS[0], 0), 'EXP 1 is not learned'
+
+
+def test_an_old_128_byte_table_still_reads(learn):
+    learn.mix = 1
+    learn.send(CTX, APP, 0, MAIN)
+    learn.record = bytes(40) + bytes([5]) + bytes(87)
+    learn.exp(1, 1.0)
+    learn.midi(40, 127)
+    assert learn.stored == [(LEVEL_IDS[4], 73)], 'the CC as before; EXP 1 unlearned'

@@ -31,6 +31,7 @@ class Editor:
         m.map(0x10080000, 0x12000)
         m.map(0x10400000, 0x10000)
         m.map(0x20000000, 0x10000)
+        m.map(0x29000000, 0x1000000)                # the SDRAM's upper 16 MB (m4emu maps the lower)
         m.u32(STREAM, VTABLE)
         m.u32(VTABLE + 4, WRITE | 1)
         m.u32(VTABLE + 0xc, FINISH | 1)
@@ -133,15 +134,15 @@ def test_the_reply_carries_the_bytes_asked_for(editor, addr, n):
 
 def test_each_region_reads_to_its_end(editor):
     for base, size, _ in hm.REGIONS:
-        if base in (0x28000000, 0x10000000):
-            continue                                        # the emulator maps those 16 MB and 64 KB whole: see below
+        if base == 0x10000000:
+            continue                                        # m4emu maps the 0x10000000 segment as the image's: see below
         editor.m.write(base + size - 16, pattern(16, base >> 16))
         assert editor.read(base + size - 16, 16) == pattern(16, base >> 16)
-    editor.m.write(0x28ffff00, pattern(256, 3))
-    assert editor.read(0x28ffff00, 256) == pattern(256, 3)
+    editor.m.write(0x28ffff00, pattern(512, 3))
+    assert editor.read(0x28ffff00, 512) == pattern(512, 3), "across the SDRAM's two halves"
 
 
-@pytest.mark.parametrize('addr, n', [(DATA, 0), (DATA, hm.MAX + 1), (0x40008000, 4), (0x29000000 - 2, 4), (0x0, 4),
+@pytest.mark.parametrize('addr, n', [(DATA, 0), (DATA, hm.MAX + 1), (0x40008000, 4), (0x2a000000 - 2, 4), (0x0, 4),
                                      (0x1001fffc, 0x100), (0x10020000, 4), (0xfffffff0, 0x20), (0x20010000, 1)],
                          ids=['empty', 'too-long', 'peripheral', 'past-sdram', 'zero', 'past-sram1', 'gap', 'wrap', 'past-ahb'])
 def test_a_read_outside_the_ranges_is_refused_and_nothing_sent(editor, addr, n):

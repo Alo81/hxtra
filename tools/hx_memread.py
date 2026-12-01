@@ -28,7 +28,7 @@ CMD = usb_commands.by_feature()['mem_read']
 MAX = 0x10000                       # bytes a request (src/m4/mem_read.s)
 RX_WINDOW = 0x40000                 # the receive window offered: a reply never waits for a window update
 REGIONS = (                         # (base, size, what): as src/m4/mem_read.s's ranges
-    (0x28000000, 0x1000000, 'SDRAM'),
+    (0x28000000, 0x2000000, 'SDRAM'),          # 32 MB: ~86 s at the ~380 KB/s measured
     (0x10000000, 0x20000, 'local SRAM 1'),
     (0x10080000, 0x12000, 'local SRAM 2'),
     (0x10400000, 0x10000, 'boot ROM'),

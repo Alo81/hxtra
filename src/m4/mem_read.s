@@ -219,7 +219,7 @@ mr_ranges:                          @ {start, end} the reads may take, then 0 (L
     .word 0x10080000, 0x10092000    @ local SRAM, 72 KB
     .word 0x10400000, 0x10410000    @ the boot ROM, 64 KB
     .word 0x20000000, 0x20010000    @ AHB SRAM, 64 KB
-    .word 0x28000000, 0x29000000    @ the SDRAM: the app's code and data
+    .word 0x28000000, 0x2a000000    @ the SDRAM, 32 MB: the app's code and data, a RAM run's hooks at 0x29000000
     .word 0
 mr_buf:
     .space CHUNK

@@ -18,6 +18,7 @@ Run them from the repo root. QA steps are in [QA.md](../../QA.md).
 | `stripread.py` | `bench` reads a test image's ten bench numbers off the meter strip; `bars` reads each meter's length. Needs scale-1 shots: `shot NAME 1` |
 | `idlerun.sh` | with an `idle_bench.asm` image: each preset's idle, block-graph and period figures ([ddr2-speed.md](../../docs/research/sharc/ddr2-speed.md)) |
 | `cc.py` | MIDI CCs, one at a time or as a sweep (`HX_MIDI_PORT` names the port) |
+| `exp.py` | EXP 1/2 moves injected over USB input, optionally with a knob held (MIDI Learn) |
 | `tone.py` | a sine to USB 1/2, optionally recording the USB inputs' peaks |
 | `withusb.py` | runs a tool with libusb from the `libusb-package` wheel (Windows; `HX_WITHUSB=1` for `hx.sh`) |
 

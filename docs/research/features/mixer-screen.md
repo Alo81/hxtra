@@ -143,4 +143,21 @@ The user's design (2026-11-30): hold a level's knob and send a CC; the assignmen
   go (EXP 2 at 0.0 left +12 dB). [verified offline: emulated, `test_a_held_level_takes_an_exp_pedal_and_the_stock_still_gets_every_move`]
   the stock lookup still gets every move with the same arguments. Not checked on the unit: a real pedal (its driver queuing the
   same class 6 events), and a preset's own EXP assignment still following a learned pedal.
-- **Not built:** feedback on screen when a CC or pedal is learned or forgotten, a "forget all", Learn for stock settings.
+- **Forget All** [verified on unit, 2026-12-01, `HXtra_forget_3.hxf` (md5 `69f50e55…`), file 7 writes to the card, the rest in
+  SDRAM]: the Mixer section's second page (stock-drawn; the drawn pages start at the third, `mixer_page.FIRST` 2) holds
+  "MIDI Learn: Forget" (`mixer_page.learn_clear`, virtual ID 0x110, one value). Its knob press opens the stock confirmation
+  dialog, "Forget MIDI Learn?", Knob 1 Cancel, Knob 3 OK; OK lets every CC and pedal go. On the unit: CC 23 learned on Main L's
+  A Right (100 → −4 dB); the dialog stayed up until answered; Cancel came back to the same page and CC 23 still worked (80 →
+  −15 dB); OK came back to it too and CC 23 at 127 then changed nothing, also after a reboot.
+  - How: the press reaches `um_changed` (a one-value setting's only `CHANGED` comes from a press: a turn cannot change it, and
+    Learn's own path sends only changes), and `ml_dlg_open` ends the press's Learn hold, sets the dialog's kind to 5 and enters
+    the stock "Clear custom name?" opener (`0x28d96754`) past its own store of kind 3, which asks the UI task for the dialog
+    view (request bit `0x800`). See [m4/confirm-dialog.md](../m4/confirm-dialog.md) for the dialog. `ml_dlg_paint` owns the
+    paint's call of the close for a kind it does not know (`0x28dcc6ee`): kind 5 gets its text in the paint's string and no
+    countdown (the stock kinds but 3 close themselves after 300 ticks: a few seconds on the unit). `ml_dlg_ok` owns the OK's call at
+    `0x28dcc4f2`: kind 5 zeroes the table and stores it, and the OK goes on to close the dialog.
+  - Back from the dialog the Global Settings view runs its first-show setup again, where `mp_enter` would send a Global
+    Settings left in the Mixer to Ins/Outs (`HXtra_forget_1` did): it now keeps the page when the dialog's kind is 5, and sets
+    the kind to 0xff, so the next Global Settings opens as before. A mark in the section byte did not work
+    (`HXtra_forget_2`): the press's own page repaint reads that byte first.
+- **Not built:** feedback on screen when a CC or pedal is learned or forgotten, Learn for stock settings.

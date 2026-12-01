@@ -1,4 +1,21 @@
-# Open items: the fork's work in progress (as of 2026-11-30)
+# Open items: the fork's work in progress (as of 2026-12-01)
+
+## Now (keep this block short: the flow hook shows the first 150 lines at session start)
+
+- **State:** `ddr2-bench` pushed at f3dba01: the snapshot emulator and its `snapshot` fixture
+  ([m4/snapshot-emulator.md](m4/snapshot-emulator.md)), `tools/unit/scenario.py` and `capture.py`, faster tests (HX_ZLEVEL=0,
+  the heavy marker, `pytest -n auto` sizing workers to the idle CPUs and free memory). The unit runs a RAM test image (the
+  fixture's build); preset 78's edit buffer restored.
+- **Next:**
+  1. Panel MIDI ([features/panel-midi.md](features/panel-midi.md), Build plan), tested on the snapshot fixture. The MIDI Base
+     Channel is setting id 9 (value at `0x2845eea8 + 0x28 * id`); where MIDI receive reads the channel is still open.
+  2. Stereo mode for both mixers with the Stadium-style mixer map:
+     [../superpowers/specs/2026-12-01-stereo-mixer-design.md](../superpowers/specs/2026-12-01-stereo-mixer-design.md).
+  3. The on-screen message when MIDI Learn learns or forgets.
+- **Waiting on the user:** approval of the stereo-mixer design; an HX Edit backup with a non-empty file 7 (below).
+- **Recent decisions (2026-12-01):** the mixers get Off / Mono / Stereo switches (separate for Output and Input), each mode with
+  its own settings, per-source balance, one MIDI map for both modes, balances without a mono partner in Learn; snapshots stay
+  local; dev images pack at zlib level 0.
 
 The decisions, unit checks and follow-ups still open on Alo81/hxtra's work, kept here so work can continue on any machine.
 Findings themselves belong in their research notes (linked). Update this note when an item opens or closes. Status tags as in

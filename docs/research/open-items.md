@@ -101,8 +101,12 @@ to DDR2 for free; busy background code can't. Next:
    cold code needs re-encoding or VISA DDR2; a web-page switch later.
 3. Done (2026-11-30): they are not non-Poly. All eight heavy presets hold a Poly model (Downtune 574 in five, Wham 575 in
    three), none of the 65 light ones does, and on the unit any Poly block, **bypassed or not**, adds about 27 points of
-   background (Wham, Pitch 34%, Downtune 31%, empty preset 7%; ddr2-speed.md round 7). Next, wanted by the user as an
-   option (default off): idle a bypassed Poly block's engine, a short warm-up on enable accepted.
+   background (Wham, Pitch 34%, Downtune 31%, empty preset 7%; ddr2-speed.md round 7). Wanted by the user as an
+   option (default off): idle a bypassed Poly block's engine. Built as `HX_POLY_IDLE` (Global Settings > Poly Idle), the
+   engine kept running but its analysis frames held. **The first unit run hung the unit** (USB stopped answering about 200 ms
+   after a bypass, when the M4 sent the flag from the LED task). Needs a power-cycle, then: the bisection images
+   (`HXtra_polybis_a`, DSP side alone; `HXtra_polybis_b`, M4 send alone) and `HXtra_polyidle_3`, which sends from the stock
+   bypass path instead.
 4. Deway's USB timeouts with 21% idle left: the scheduler's task priorities.
 5. Candidates in the note's list (NAM's cold code, our own once-a-block code, stock primitives with short loops).
 
@@ -111,6 +115,27 @@ to DDR2 for free; busy background code can't. Next:
 The user's scope (2026-11-30): MIDI for the fork's features (mixer levels, Metronome, FX Loop gate, GR meter, USB routing), and
 MIDI mapped to the unit's **physical controls**: knob turns and presses, switches ("left knob turn", "left knob press"), so a
 MIDI controller can work the panel.
+
+**Findings so far (offline, 2026-11-30):**
+- **EXP 1 and EXP 2** reach the same controller dispatcher as MIDI CCs: `0x28de0f24` reads a pedal (`0x28db9270(index,
+  &value)`) and calls `CONTROLLERS_CC` (`0x28dde408`) with controller 1 (EXP 1, call at `0x28de12ba`) or 2 (EXP 2, `0x28de1282`).
+  The Output Mixer already owns the MIDI CC call (`0x28d9b91a`, `um_midi`), so the pedals can be taken the same way: own those
+  two calls, move the levels assigned to the pedal, then call the stock dispatcher so block assignments still work.
+- **MIDI Learn** (the user's design: hold a level's knob press and send a CC; global) generalises to the pedals: while a level's
+  knob is held, the next CC **or pedal movement** binds to it.
+- **Where assignments can live** (also the Input Mixer's levels, which must not stay in bits 24..30). The user's rules: safe if
+  the unit goes back to stock, survives a power-cycle; a file of the fork's own is acceptable only if safe and explained first.
+  - The Globals store (eMMC sector `0x1ee13`) has **8 files of 20 sectors** (10 KiB; two ping-pong copies of about 5 KiB each,
+    with a length, sequence number and CRC: the fixed-slot store of [m4/presets.md](m4/presets.md)). The stock save worker
+    (`0x28e1ee68` -> `0x28de9748(file)`) writes **files 0, 1, 2, 4 and 5 only**, and the boot reads back 2, 0 and 1
+    [verified offline]. Files 3, 6 and 7 are never written by it.
+  - **Proposal: an HXtra file, Globals file 7.** The M4 would write it with the stock store calls (open `0x28daaad8`, write
+    `0x28daa368`, commit `0x28daa1e4`), which keep two copies and a CRC, so a power cut during a write leaves the last good copy.
+    Stock firmware never reads it, so going back to stock just leaves it unused, and coming back to HXtra finds it again.
+    It would hold the MIDI Learn and pedal assignments and the Input Mixer's levels (room for far more).
+  - **To check before using it:** that nothing in the stock firmware opens files 3, 6 or 7 (every call of the open function
+    with the Globals store; a factory reset or a firmware update may erase the whole store, which would also reset ours: fine,
+    but to be told); and on the unit, with a RAM run, that a write survives a power-cycle and a stock boot.
 
 ## Test presets
 

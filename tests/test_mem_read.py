@@ -225,3 +225,20 @@ def test_build_registers_the_command_after_the_editors():
 def test_the_web_page_does_not_offer_it():
     import m4cache
     assert mr.FLAG not in m4cache.web_flags() + m4cache.web_options() + m4cache.web_dsp()
+
+
+def test_no_web_build_or_release_has_it():
+    """A snapshot holds the firmware and the unit's settings: HX_MEM_READ is for a checkout's test builds only. The page builds
+    the cache's combinations (m4cache.combos, which tools/release.py attaches to a release) with its own checkboxes' flags
+    (web/index.html data-option, data-dsp; web/firmware-worker.js drops every other HX_ variable first)."""
+    import os
+    import re
+    import m4cache
+    assert mr.WEB is False
+    assert not any(mr.FLAG in c for c in m4cache.combos())
+    web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web')
+    page = open(os.path.join(web, 'index.html'), encoding='utf-8').read()
+    worker = open(os.path.join(web, 'firmware-worker.js'), encoding='utf-8').read()
+    assert mr.FLAG not in page and mr.FLAG not in worker
+    assert set(re.findall(r'data-(?:option|dsp)="(HX_\w+)"', page)) == set(m4cache.web_options() + m4cache.web_dsp())
+    assert "for k in [k for k in os.environ if k.startswith('HX_')]: del os.environ[k]" in worker

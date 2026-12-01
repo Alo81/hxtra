@@ -1,15 +1,33 @@
-"""snapemu - run the HX Stomp's own M4 code (stock and HXtra's, as the unit held it) in unicorn from a memory snapshot of the unit
-(tools/hx_memread.py snapshot DIR, a build with HX_MEM_READ=1).
+"""snapemu - run the HX Stomp's own M4 code (stock and HXtra's) in unicorn from a memory snapshot of the unit, with today's HXtra
+code on it (docs/research/m4/snapshot-emulator.md).
 
-A snapshot holds Line 6's code and data: it lives outside the repository (HX_SNAPSHOTS, default F:/repos/hxtra-work/snapshots, or
-../snapshots beside the checkout) and a test that needs one skips without it. Every region of the snapshot is mapped as it was
-read; the peripherals (0x40000000.., the M4's own 0xe0000000..) are mapped too, reading 0 and logging each access, so a run
-that touches the hardware shows where. Functions that block or need another task (the RTOS's locks, waits, wake-ups) are stubbed
-by address. Unlike tests/m4emu.py, any code in the snapshot may run: the point is the stock code around HXtra's hooks."""
+    s = snapemu.load('home_preset78')         # the snapshot, this checkout's build overlaid, the card served from it
+    s.call(s.sym('um_midi'), ...)             # any function, stock or HXtra's, on a stack of our own -> r0
+    rgb = snapemu.screen(s)                   # the screen as the UI loop paints it
+
+The `snapshot` fixture (tests/conftest.py) is load. A snapshot (tools/unit/capture.py, a RAM run of a build with HX_MEM_READ=1)
+holds Line 6's code and data: it lives outside the repository (HX_SNAPSHOTS, default F:/repos/hxtra-work/snapshots, or
+../snapshots beside the checkout) and a test that needs one skips without it.
+
+load(name, code=...) puts code on the snapshot:
+  'current' (default)  this checkout's build with the snapshot's flags (tools/snapshot_image.py: built once a key of the sources)
+  'ran'                the code as the unit ran it (a bug test that reproduces the image the bug was seen on)
+  PATH.hxf             another image (its symbols from PATH.symbols.json when there is one)
+merge() overlays it: each byte of Entry 0's loaded segments that the run had not changed becomes the new build's, each byte the
+run changed (state) stays; HXtra's code cave is the new build's, and the state of each of its modules is carried over symbol span by
+symbol span (a span the new build has at the same length keeps the run's bytes), and words anywhere in the snapshot that pointed
+into a carried span are moved with it. s.merged says what was carried, lost and moved.
+
+Every region of the snapshot is mapped as it was read; the peripherals (0x40000000.., the M4's own 0xe0000000..) are mapped too,
+reading 0 and logging each access, so a run that touches the hardware shows where. Functions that block or need another task (the
+RTOS's locks, waits, wake-ups, the stream to the DSP, the eMMC) are stubbed by address. Unlike tests/m4emu.py, any code in the
+snapshot may run: the point is the stock code around HXtra's hooks."""
 import collections
+import functools
 import json
 import os
 import struct
+import sys
 
 import pytest
 
@@ -17,12 +35,16 @@ unicorn = pytest.importorskip('unicorn', reason='no unicorn (pip install unicorn
 from unicorn import arm_const as A  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import snapshot_image  # noqa: E402
+
 PERIPHERALS = ((0x40000000, 0x00300000), (0xe0000000, 0x00100000))   # the LPC43xx's, then the M4's own (NVIC, SysTick, SCB)
-STACK_TOP = 0x2fff0000              # a stack of our own, outside the snapshot's SDRAM
+STACK_TOP = 0x2fff0000              # a stack of our own, outside the snapshot's SDRAM (32 MB: 0x28000000..0x2a000000)
 STACK_SIZE = 0x10000
 RETURN = 0x2fff8000                 # where a called function returns to; emulation stops there
 STEPS = 5_000_000
 BX_LR = struct.pack('<H', 0x4770)
+CODE_LO, CODE_HI = 0x28d8fa80, 0x28f00000     # Entry 0's code segment, HXtra's cave after it: return addresses for backtrace()
 
 # The RTOS and GUI library calls the UI task's paths make (PLT stubs into the 0x10000000 segment): each takes or gives a lock
 # or wakes a task, which an emulated run has no other task for. By default they return 0.
@@ -35,15 +57,15 @@ LOCKS = {
     0x28e24bb0: 'stream unlock',
     0x28e24ac0: 'wake a task (event flags)',
 }
-# The eMMC's read and write (the card's sectors: images load from Entry 8 on first use). A RAM run hooks both at 0x29000000,
-# above what a 16 MB snapshot holds; the emulator has no card. Stubbed to return 0 (done), the buffer left as it was.
+# The eMMC's read and write. A RAM run hooks both (its overlay at 0x29000000); the emulator has no card: card() serves the reads
+# from an image's entries, writes return 0 (done) and change nothing.
+EMMC = {0x28da5354: 'eMMC read', 0x28da5708: 'eMMC write'}
+EMMC_READ = 0x28da5354
 # A stream's write (stream, bytes, n): it waits for room in the stream's queue, which no task empties here (the DSP link's
 # messages: um_changed's send of a level reaches it). Stubbed: the bytes kept in Snap.sent, n returned.
 STREAM_WRITE = 0x28dabd9c
-EMMC = {0x28da5354: 'eMMC read', 0x28da5708: 'eMMC write'}
 
-
-SNAPSHOTS = (os.environ.get('HX_SNAPSHOTS'), 'F:/repos/hxtra-work/snapshots', os.path.join(ROOT, '..', 'snapshots'))
+SNAPSHOTS = snapshot_image.SNAPSHOTS
 
 
 def snapshot_dir(name):
@@ -51,16 +73,18 @@ def snapshot_dir(name):
     for base in SNAPSHOTS:
         if base and os.path.exists(os.path.join(base, name, 'snapshot.json')):
             return os.path.join(base, name)
-    pytest.skip(f'no snapshot {name} (tools/hx_memread.py snapshot; HX_SNAPSHOTS names their folder)')
+    pytest.skip(f'no snapshot {name} (tools/unit/capture.py; HX_SNAPSHOTS names their folder)')
 
 
 class Snap:
     """A unicorn M4 holding a snapshot: regions, peripherals that log, stubs by address, calls."""
 
     def __init__(self, path, locks=LOCKS | EMMC):
+        self.path = path
         self.uc = unicorn.Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_THUMB | unicorn.UC_MODE_MCLASS)
         with open(os.path.join(path, 'snapshot.json')) as f:
             self.meta = json.load(f)
+        self.regions = [(r['base'], r['size']) for r in self.meta['regions']]
         import faulthandler
         loud = faulthandler.is_enabled()
         faulthandler.disable()      # unicorn's first write to a new map takes an access fault it handles; on Windows faulthandler prints it
@@ -69,14 +93,17 @@ class Snap:
                 self.uc.mem_map(r['base'], r['size'])
                 with open(os.path.join(path, r['file']), 'rb') as f:
                     self.uc.mem_write(r['base'], f.read())
+            self.uc.mem_map(STACK_TOP - STACK_SIZE, 2 * STACK_SIZE)
         finally:
             if loud:
                 faulthandler.enable()
-        self.uc.mem_map(STACK_TOP - STACK_SIZE, 2 * STACK_SIZE)
         self.io = []                # (pc, 'r'/'w', address, size, value) of every peripheral access
         self.log = []               # (stub address, r0..r3) of every stub call
         self.stubs = {}
         self.calls_into = {}        # with trace_calls: each call target in the 0x10000000 segment, and how often
+        self.placement = None       # the code's placement record (tools/patch_menu.py placement): its modules and symbols
+        self.merged = None          # merge()'s report
+        self.code = 'ran'
         for base, size in PERIPHERALS:
             self.uc.mem_map(base, size)
             self.uc.hook_add(unicorn.UC_HOOK_MEM_READ | unicorn.UC_HOOK_MEM_WRITE, self._io, begin=base, end=base + size - 1)
@@ -115,6 +142,19 @@ class Snap:
             if self.stubs[fn]:
                 self.stubs[fn](self)
         self.uc.hook_add(unicorn.UC_HOOK_CODE, hit, begin=fn, end=fn)
+
+    def sym(self, name):
+        """The address of an HXtra symbol of the code on the snapshot: 'name' (in whichever module has it, once) or 'file.s:name'."""
+        if self.placement is None:
+            raise KeyError(f'{name}: no symbols for this code (an .hxf without its .symbols.json)')
+        table = self.placement['symbols']
+        if ':' in name:
+            mod, _, n = name.partition(':')
+            return table[mod][n]
+        hits = [t[name] for t in table.values() if name in t]
+        if len(hits) != 1:
+            raise KeyError(f'{name}: in {len(hits)} modules; name it as file.s:{name}')
+        return hits[0]
 
     def trace_calls(self, lo=0x10000000, hi=0x10100000):
         """Count each block entered in [lo, hi): which library functions a run reaches."""
@@ -159,7 +199,7 @@ class Snap:
         """The words on the stack that look like Thumb return addresses into the app's code, innermost first."""
         sp = self.reg('sp')
         words = struct.unpack(f'<{(STACK_TOP - sp) // 4}I', self.read(sp, STACK_TOP - sp)) if sp < STACK_TOP else ()
-        return ' '.join(f'{w - 1:#x}' for w in words if w & 1 and 0x28d8fa80 <= w < 0x28f00000)
+        return ' '.join(f'{w - 1:#x}' for w in words if w & 1 and CODE_LO <= w < CODE_HI)
 
     def call(self, fn, *args, steps=STEPS):
         """fn(args) (r0-r3) -> r0, on a stack of our own; fails on a stray interrupt (svc) or a run that does not return."""
@@ -175,78 +215,199 @@ class Snap:
             raise AssertionError(f'{e} at pc {self.reg("pc"):#x}, lr {self.reg("lr"):#x}; the last blocks: '
                                  + ' '.join(f'{a:#x}' for a in self.trail)) from None
         assert not self.intr, f'an exception (svc?) at {self.intr[0][0]:#x}'
-        assert self.reg('pc') == RETURN, f'still running at {self.reg("pc"):#x} after {steps} instructions; '             f'return addresses on the stack: {self.backtrace()}'
+        assert self.reg('pc') == RETURN, f'still running at {self.reg("pc"):#x} after {steps} instructions; ' \
+                                         f'return addresses on the stack: {self.backtrace()}'
         return self.reg('r0')
 
 
-def cache_dir():
-    """Where images are unpacked: HX_SNAP_CACHE, else .cache in the snapshots' folder (Line 6's code and data, like them)."""
-    if os.environ.get('HX_SNAP_CACHE'):
-        return os.environ['HX_SNAP_CACHE']
-    base = next((b for b in SNAPSHOTS if b and os.path.isdir(b)), None)
-    if base is None:
-        pytest.skip('no snapshots folder to unpack images in (HX_SNAPSHOTS, HX_SNAP_CACHE)')
-    return os.path.join(base, '.cache')
+# ---------------------------------------------------------------------------------------------------------------- the code
+
+def unavailable(fn, *args):
+    """fn(args), or a skip when what it needs is not here (snapshot_image.Unavailable)."""
+    try:
+        return fn(*args)
+    except snapshot_image.Unavailable as e:
+        pytest.skip(str(e))
 
 
-_EXTRACT = r"""
-import os, struct, sys
-sys.path.insert(0, sys.argv[1])
-import hxf_ram, patch_amp as pa
-hxf, out = sys.argv[2], sys.argv[3]
-for i, e in enumerate(hxf_ram.load(hxf)):
-    open(os.path.join(out, 'entry%d.bin' % i), 'wb').write(e)
-e0 = pa.get_entry_swapped(pa.load_l6ia_from_any(hxf)[0], 0)
-_, off, size, va, _ = pa._parse_e0_segments(e0)[-1]
-open(os.path.join(out, 'code.bin'), 'wb').write(struct.pack('<I', va) + bytes(e0[off:off + size]))
-open(os.path.join(out, 'done'), 'w').write('')
-"""
+@functools.lru_cache(maxsize=None)
+def _current(flags):
+    return unavailable(snapshot_image.build, dict(flags))
 
 
-def extracted(hxf):
-    """The folder of hxf's entries (entryN.bin, in the eMMC's form) and Entry 0's code segment (code.bin: u32 address, bytes),
-    unpacked once per image (by its md5) into cache_dir(). The unpacking runs in a child process: decompressing an image costs ~1 GB
-    of memory that a process does not give back, which every pytest worker would otherwise hold."""
-    import hashlib
-    import subprocess
-    import sys
-    md5 = hashlib.md5(open(hxf, 'rb').read()).hexdigest()
-    out = os.path.join(cache_dir(), md5)
-    if not os.path.exists(os.path.join(out, 'done')):
-        os.makedirs(out, exist_ok=True)
-        subprocess.run([sys.executable, '-c', _EXTRACT, os.path.join(ROOT, 'tools'), hxf, out], check=True,
-                       env={k: v for k, v in os.environ.items() if k != 'PYTHONPATH'})
+def current_build(flags):
+    """This checkout's build with flags ({VAR: value}): its folder (image.hxf, symbols.json), built once a key of the sources."""
+    return _current(tuple(sorted(flags.items())))
+
+
+def flags_of(meta):
+    if 'flags' not in meta:
+        pytest.skip('the snapshot names no build flags (snapshot.json "flags")')
+    return meta['flags']
+
+
+def ran(path, meta):
+    """(Entry 0 as tools/patch_amp.py reads it, placement or None, .hxf or None) of the build the snapshot at path ran."""
+    image = meta.get('image')
+    image = image if image and os.path.exists(image) else None
+    e0 = os.path.join(path, meta.get('entry0', 'entry0.bin'))
+    if os.path.exists(e0):
+        e0 = open(e0, 'rb').read()
+    elif image:
+        e0 = open(os.path.join(unavailable(snapshot_image.extracted, image), 'entry0_swapped.bin'), 'rb').read()
+    else:
+        pytest.skip(f'{path}: no entry0.bin, and its image {meta.get("image")} is not here')
+    sym = os.path.join(path, meta.get('symbols', 'symbols.json'))
+    return e0, (json.load(open(sym)) if os.path.exists(sym) else None), image
+
+
+def load(name, code='current', card_from=None):
+    """The snapshot name with code on it (module docstring) and the card served from code's image (or card_from, an .hxf):
+    a Snap, or a skip."""
+    path = snapshot_dir(name)
+    s = Snap(path)
+    old_e0, old_pl, old_hxf = ran(path, s.meta)
+    if code == 'ran':
+        s.placement, hxf = old_pl, old_hxf
+        if hxf is None:     # the card from today's build: its images (Entries 7, 8) are stock but for HXtra's own
+            hxf = os.path.join(current_build(flags_of(s.meta)), 'image.hxf')
+    else:
+        if code == 'current':
+            folder = current_build(flags_of(s.meta))
+            hxf, pl = os.path.join(folder, 'image.hxf'), os.path.join(folder, 'symbols.json')
+        else:
+            hxf, pl = code, os.path.splitext(code)[0] + '.symbols.json'
+            if not os.path.exists(hxf):
+                pytest.skip(f'no image {hxf}')
+        new_pl = json.load(open(pl)) if os.path.exists(pl) else None
+        new_e0 = open(os.path.join(unavailable(snapshot_image.extracted, hxf), 'entry0_swapped.bin'), 'rb').read()
+        s.merged = merge(s, old_e0, new_e0, old_pl if new_pl else None, new_pl)
+        s.placement = new_pl
+    s.code = code
+    card(s, card_from or hxf)
+    return s
+
+
+def spans(placement):
+    """{(block key, symbol): (address, length)} of a placement record (tools/patch_menu.py placement): each block of the cave,
+    a module's cut at each of its symbols (named by the first by name at an offset), any other block whole."""
+    out = {}
+    for va, size, key in placement.get('blocks', ()):
+        m = placement['modules'].get(key)
+        if m is None:
+            out[(key, '')] = (va, size)
+            continue
+        at = {}
+        for n, off in sorted(m['symbols'].items(), key=lambda kv: (kv[1], kv[0])):
+            at.setdefault(off, n)
+        offs = sorted(o for o in at if 0 <= o < m['size'])
+        if not offs or offs[0] != 0:
+            offs = [0] + offs
+            at.setdefault(0, '')
+        for i, o in enumerate(offs):
+            out[(key, at[o])] = (va + o, (offs[i + 1] if i + 1 < len(offs) else m['size']) - o)
     return out
 
 
-def entry0_code(hxf):
-    """(address, bytes) of the code segment (the last, 0x28d8fa80..) of an .hxf's Entry 0."""
-    data = open(os.path.join(extracted(hxf), 'code.bin'), 'rb').read()
-    return struct.unpack_from('<I', data)[0], data[4:]
+def merge(snap, old_e0, new_e0, old_pl=None, new_pl=None):
+    """Overlay a build's Entry 0 (new_e0) on a snapshot taken running old_e0 (module docstring). With both placement records,
+    HXtra's cave is the new build's and the state in each of its blocks is carried span by span (spans()); without, every byte is merged as a stock one
+    (sound only when the two builds place their code alike). -> {'stock': bytes that became the new build's outside the cave,
+    'carried': run-changed bytes carried into the new cave, 'lost': [(module, span, bytes)] of run-changed spans the new build
+    has not at the same length, 'moved': pointer words moved, 'stray': words left pointing into the old cave outside every
+    carried span}."""
+    import numpy as np
+    olds, news = snapshot_image.segments(old_e0), snapshot_image.segments(new_e0)
+    assert [va for va, _ in olds] == [va for va, _ in news], 'the two builds load Entry 0 to different places'
+    report = {'stock': 0, 'carried': 0, 'lost': [], 'moved': 0, 'stray': 0}
+    caves = []
+    if old_pl and new_pl:
+        caves = [(c['va'], c['va'] + c['size']) for c in (old_pl['cave'], new_pl['cave'])]
+    code_seg = None
+    for (va, old), (_, new) in zip(olds, news):
+        n = max(len(old), len(new))
+        live = np.frombuffer(snap.read(va, n), np.uint8)
+        o = np.frombuffer(old.ljust(n, b'\0'), np.uint8)
+        w = np.frombuffer(new.ljust(n, b'\0'), np.uint8)
+        take = live == o
+        take[len(old):len(new)] = True
+        take[len(new):] = False
+        out = np.where(take, w, live)
+        inside = np.zeros(n, bool)
+        for lo, hi in caves:                        # the cave: the new build's, whatever the run did there
+            a, b = max(lo - va, 0), min(hi - va, len(new))
+            if a < b:
+                out[a:b] = w[a:b]
+                inside[a:b] = True
+                code_seg = (va, live, o)
+        report['stock'] += int(((out != live) & ~inside).sum())
+        snap.write(va, out.tobytes())
+    if not caves:
+        return report
+    va, live, o = code_seg
+    moves = []                                      # (old start, length, new start) of each carried span
+    carried = set()                                 # the words (addresses) with carried bytes
+    new_spans = spans(new_pl)
+    for (key, name), (start, length) in spans(old_pl).items():
+        a = start - va
+        changed = live[a:a + length] != o[a:a + length]
+        hit = new_spans.get((key, name))
+        if hit is None or hit[1] != length:
+            if changed.any():
+                report['lost'].append((key, name, int(changed.sum())))
+            continue
+        at = hit[0]
+        moves.append((start, length, at))
+        if changed.any():
+            cur = np.frombuffer(snap.read(at, length), np.uint8)
+            snap.write(at, np.where(changed, live[a:a + length], cur).tobytes())
+            report['carried'] += int(changed.sum())
+            carried.update((at + int(i)) & ~3 for i in np.nonzero(changed)[0])
+    if any(a != c for a, _, c in moves):
+        report['moved'], report['stray'] = relocate(snap, moves, caves[0], news, sorted(carried))
+    return report
 
 
-def overlay(snap, ran_hxf, new_hxf):
-    """Another build's code on the snapshot: each byte of the code segment that the run had not changed (the snapshot holds what
-    ran_hxf, the build it was taken from, loaded) becomes new_hxf's; bytes the run changed (data kept in the segment, a RAM run's
-    hooks) stay as the snapshot has them. -> how many bytes changed. Sound while the two builds keep their data where it was:
-    HXtra's module variables move with the modules, and come back as new_hxf loads them."""
-    va, old = entry0_code(ran_hxf)
-    va2, new = entry0_code(new_hxf)
-    assert va == va2
-    live = snap.read(va, max(len(old), len(new)))
-    out = bytearray(live)
-    for i in range(len(new)):
-        if i >= len(old) or live[i] == old[i]:
-            out[i] = new[i]
-    snap.write(va, out)
-    return sum(a != b for a, b in zip(out, live))
+def relocate(snap, moves, old_cave, news, carried=()):
+    """Words that point into a moved span, Thumb bit or not, moved with it: in the snapshot's regions outside Entry 0's segments
+    (which merge() made the new build's), and the words carried (addresses) into the new cave. -> (words moved, words still
+    pointing into the old cave)."""
+    import numpy as np
+    moves.sort()
+    starts = np.array([m[0] for m in moves], np.int64)
+    ends = starts + np.array([m[1] for m in moves], np.int64)
+    delta = np.array([m[2] - m[0] for m in moves], np.int64)
+    olo, ohi = old_cave
+    moved = stray = 0
+    blocks = [(base, np.frombuffer(snap.read(base, size), '<u4').astype(np.int64), True) for base, size in snap.regions]
+    blocks += [(at, np.array([snap.u32(at)], np.int64), False) for at in carried]
+    for base, words, skip in blocks:
+        target = words & ~1
+        inside = (target >= olo) & (target < ohi)
+        if skip:
+            addr = base + 4 * np.arange(len(words), dtype=np.int64)
+            for va, data in news:
+                inside &= ~((addr >= va) & (addr < va + len(data)))
+        if not inside.any():
+            continue
+        idx = np.nonzero(inside)[0]
+        k = np.searchsorted(starts, target[idx], side='right') - 1
+        ok = (k >= 0) & (target[idx] < ends[np.maximum(k, 0)])
+        stray += int((~ok).sum())
+        idx, k = idx[ok], k[ok]
+        new = (words[idx] + delta[k]) & 0xffffffff
+        changed = new != words[idx]
+        for i, v in zip(idx[changed], new[changed]):
+            snap.u32(base + 4 * int(i), int(v))
+        moved += int(changed.sum())
+    return moved, stray
 
 
 def card(snap, hxf):
     """The eMMC's reads served from hxf's entries (as tools/hxf_ram.py puts them on the card): read(buf, sector, count) ->
     count * 512. Sectors outside every entry's partition read as zeros. snap.card_reads logs (sector, count)."""
     import hxf_ram
-    folder = extracted(hxf)
+    folder = unavailable(snapshot_image.extracted, hxf)
     snap.card_reads = []
 
     def sector_of(s):
@@ -263,8 +424,10 @@ def card(snap, hxf):
         snap.card_reads.append((sector, count))
         m.write(buf, b''.join(sector_of(s).ljust(hxf_ram.SECTOR, b'\0') for s in range(sector, sector + count)))
         m.reg('r0', count * hxf_ram.SECTOR)
-    snap.stub(0x28da5354, read)
+    snap.stub(EMMC_READ, read)
 
+
+# -------------------------------------------------------------------------------------------------------------- the screen
 
 FB0, FB_BYTES = 0x28d1ce98, 0x25800
 VIEW_LISTS = (0x281f35b8, 0x281f3d2c)       # list A (the bottom half's views), list B (the top view's): docs/research/m4/home-screen.md
@@ -274,7 +437,6 @@ def screen(snap, fb=FB0, clear=False, steps=50_000_000):
     """The screen as the UI loop paints it: into fb (as the snapshot or the last paint left it, as the unit's buffers hold the
     frame before: a paint draws only what changed), the first active view of list A, then of list B, each paint(fb, view)
     -> RGB rows (240 x 320 x 3, numpy)."""
-    import numpy as np
     if clear:
         snap.write(fb, bytes(FB_BYTES))
     for head in VIEW_LISTS:
@@ -285,5 +447,11 @@ def screen(snap, fb=FB0, clear=False, steps=50_000_000):
                     snap.call(snap.u32(node + 4), fb, snap.u32(node + 0xc), steps=steps)
                 break
             node = snap.u32(node + 0x14)
-    f = np.frombuffer(snap.read(fb, FB_BYTES), '<u2').reshape(320, 240).T[::-1]     # column-major, bottom-up
-    return np.stack([(f & 31) * 255 // 31, (f >> 5 & 63) * 255 // 63, (f >> 11 & 31) * 255 // 31], -1).astype(np.uint8)  # blue high
+    return rgb(snap.read(fb, FB_BYTES))
+
+
+def rgb(fb):
+    """A frame buffer's bytes (RGB565, 320 columns of 240 pixels, each column bottom-up, blue in the high bits) -> RGB rows."""
+    import numpy as np
+    f = np.frombuffer(fb, '<u2').reshape(320, 240).T[::-1]
+    return np.stack([(f & 31) * 255 // 31, (f >> 5 & 63) * 255 // 63, (f >> 11 & 31) * 255 // 31], -1).astype(np.uint8)

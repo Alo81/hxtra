@@ -6,6 +6,7 @@ code and M4 modules in the code cave, and refuses two writes to the same bytes o
 without sharing it fail the build instead of the last one winning."""
 import argparse
 import hashlib
+import json
 import os
 import struct
 import tempfile
@@ -422,10 +423,10 @@ def hxtra_inc(mods, ids, virt_set=None):
 
 
 class Module:
-    """An M4 module placed in the code cave: m['symbol'] is the symbol's address."""
+    """An M4 module placed in the code cave: m['symbol'] is the symbol's address; size its bytes."""
 
-    def __init__(self, va, symbols):
-        self.va, self.symbols = va, symbols
+    def __init__(self, va, symbols, size=0):
+        self.va, self.symbols, self.size = va, symbols, size
 
     def __getitem__(self, sym):
         return self.va + self.symbols[sym]
@@ -518,7 +519,7 @@ class Hook:
         self.p, self.fn, self.prologue, self.owner, self.what = p, fn, prologue, owner, what
         self.handler = self._stock = None
         if unmovable(prologue) is None:       # takes the cave's next bytes: code laid out at p.next() before own_entry would move
-            self._stock = p.add(prologue + thumb_bw(p.next() + len(prologue), fn + len(prologue)))
+            self._stock = p.add(prologue + thumb_bw(p.next() + len(prologue), fn + len(prologue)), key=f'stock entry {fn:#x}')
 
     @property
     def stock(self):
@@ -633,8 +634,17 @@ class Patch:
             raise SystemExit(f'patch-menu: {self.owner} ({what}): {va:#x} is not {len(data)} zero bytes of the code cave')
         self.cave.buf[o:o + len(data)] = data
 
-    def add(self, data, align=4):
-        return self.cave.add(data, align)
+    @property
+    def blocks(self):               # (address, size, key) of everything added to the cave: placement()'s record
+        return self.__dict__.setdefault('_blocks', [])
+
+    def add(self, data, align=4, key=None):
+        """data into the code cave -> its address. key names the block in placement()'s record (default: owner#n, its n-th)."""
+        at = self.cave.add(data, align)
+        if key is None:
+            key = f'{self.owner}#{sum(1 for b in self.blocks if b[2].startswith(self.owner + "#"))}'
+        self.blocks.append((at, len(data), key))
+        return at
 
     def entry(self, n):
         """Entry n (not 0, which is this Patch's own put/read) to read and write by offset."""
@@ -694,7 +704,7 @@ class Patch:
                 with open(os.path.join(d, name), 'w') as f:
                     f.write(text)
             code, symbols = m4asm.assemble_module(src, include=(d, os.path.dirname(src)))
-        self.modules[path] = Module(self.add(code), symbols)
+        self.modules[path] = Module(self.add(code, key=path), symbols, len(code))
         return self.modules[path]
 
     def _not_owned(self, site):
@@ -774,11 +784,11 @@ class Patch:
         for site, (kind, original, before, after, owners) in sorted(self.chains.items()):
             what = 'the shared hook of ' + ', '.join(dict.fromkeys(owners))
             if kind == 'entry':
-                tramp = self.add(original + thumb_bw(self.next() + len(original), site + len(original)))
-                stub = self.add(chain_cave(self.next(), tramp, before, after))
+                tramp = self.add(original + thumb_bw(self.next() + len(original), site + len(original)), key=f'trampoline {site:#x}')
+                stub = self.add(chain_cave(self.next(), tramp, before, after), key=f'chain {site:#x}')
                 self.put(site, thumb_bw(site, stub), what)
             else:
-                stub = self.add(chain_cave(self.next(), original & ~1, before, after))
+                stub = self.add(chain_cave(self.next(), original & ~1, before, after), key=f'chain {site:#x}')
                 self.put(site, struct.pack('<I', stub | 1) if kind == 'ptr' else bl(site, stub), what)
 
     def entry0(self):
@@ -896,7 +906,21 @@ def menu_entries(load, mods=None, env=os.environ, ids=None, cwd=None, virtual=No
             m.apply(p)
     add_preset_keys(p)
     p.finish_chains()
+    if env.get('HX_SYMBOLS'):
+        with open(env['HX_SYMBOLS'], 'w') as f:
+            json.dump(placement(p, [features.name(m) for m in on]), f, indent=1, sort_keys=True)
     return p.output(), on
+
+
+def placement(p, on=()):
+    """Where the build put HXtra's code (HX_SYMBOLS=FILE writes it as JSON; tools/snapshot_image.py and tests/snapemu.py read it):
+    the code cave (address, bytes, MD5), each module's address, size and symbols (offsets), every block added to the cave
+    (address, size, key: a module's path, 'chain SITE', 'trampoline SITE', 'stock entry FN' or OWNER#N), the same symbols as
+    addresses by the module's file name, and the features built."""
+    mods = {path: {'va': m.va, 'size': m.size, 'symbols': m.symbols} for path, m in p.modules.items()}
+    return {'cave': {'va': p.cave.va, 'size': len(p.cave.buf), 'md5': hashlib.md5(bytes(p.cave.buf)).hexdigest()},
+            'modules': mods, 'blocks': [list(b) for b in p.blocks], 'features': list(on),
+            'symbols': {os.path.basename(path): {k: m.va + v for k, v in m.symbols.items()} for path, m in p.modules.items()}}
 
 
 def section_pages(m, p, every):

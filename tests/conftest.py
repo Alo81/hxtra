@@ -59,6 +59,16 @@ def m4emu():
     return m4emu
 
 
+@pytest.fixture
+def snapshot():
+    """snapshot(name, code='current') -> a tests/snapemu.py Snap: the unit's memory snapshot name with this checkout's HXtra build
+    overlaid (code='ran': the code it was taken with; or an .hxf). Skips without unicorn, the snapshot (local only: Line 6's
+    data), the stock file or clang. Run such tests at -n 2 or less: each holds a snapshot (16-32 MB) in unicorn."""
+    pytest.importorskip("unicorn", reason="no unicorn (pip install unicorn)")
+    import snapemu
+    return snapemu.load
+
+
 def pytest_configure(config):
     """Under pytest -n (pytest-xdist, docs/tooling.md) each worker gets its own build.py intermediates folder,
     build/xdist-gwN: build.py's default, build/, is one folder, and two builds at once would overwrite each other."""

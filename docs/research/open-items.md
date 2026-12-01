@@ -43,9 +43,11 @@ Design and findings: [features/io-mixer.md](features/io-mixer.md), [features/mix
 - Send follows the Volume knob when Volume Knob Controls includes it (agreed). A later option could let Send ignore the knob.
 
 **Decisions still open**
-1. The MIDI CC window: confirm 38 CCs, 82-119 or 90-127, with the Input Mixer's levels last.
-2. Input Mixer levels are stored in bits 24..30 of containers 114, 115, 116, 132, 63, 74, 78, 101 (not yet tested across a
-   power-cycle): accept, or relocate?
+1. The MIDI CC window. **Answered (2026-11-30): no fixed window.** Leave the levels unmapped and let the user map CCs
+   themselves with a "MIDI Learn" style function, saved with the device; use the firmware's own MIDI mapping if it can carry
+   the mixer's levels. To research: how stock MIDI/controller assignments are stored and whether a virtual ID can be a target.
+2. Input Mixer levels are stored in bits 24..30 of containers 114, 115, 116, 132, 63, 74, 78, 101. **Answered (2026-11-30):
+   not accepted; find another place** for them.
 3. Remove the phones-mode option (mode 1)?
 4. Coordinate with upstream's Phones block PR #224.
 5. Merge plan: what goes upstream from `io-mixer-page`, and in what pieces. The widened virtual IDs (`io-mixer-ids`, 0xcc..0x17d)

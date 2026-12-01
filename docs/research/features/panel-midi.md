@@ -77,7 +77,15 @@ FS4/FS5), 43–45 (no knobs 6–8).
 2. CC 41/42 drive the Upper and Lower Knobs, absolute, after CC 38–40 for Knobs 1–3.
 3. CC 37 = 1 (Stomp B) picks Scroll mode.
 4. The Mixer gets a Stadium-style fixed CC map (per-channel, levels only) as an option beside MIDI Learn.
-5. Footswitch holds by MIDI: not decided.
+5. Footswitch holds by MIDI: yes, as CC 9 values after the HX Stomp's buttons (hold FS1..FS5 fires its long-press function).
+6. Panel MIDI listens on the MIDI Base channel only, as the stock global CCs.
+7. CC 41/42 (Upper, Lower) are **relative** turns: 65–127 that many clicks clockwise, 0–63 counter-clockwise, 64 nothing (the
+   Upper Knob mostly selects). CC 38–40 (Knobs 1–3) stay absolute.
+8. The mixer map: a channel per output, fixed: 3 Main, 4 Send, 5 Phones, 6 In Block. On each, CC 11/12 the output's own L/R
+   level, CC 13–16 A L, A R, B L, B R into L, CC 17–20 the same into R (In Block: Input L/R, Return L/R). It replaces the old
+   CC windows (82–119, 90–127): the MIDI CCs setting becomes Off / Stadium map.
+9. MIDI Learn: a "forget all" entry in the Mixer section, a press opening a confirmation dialog (the stock alert view, view 7,
+   to research); a brief on-screen message when a CC or pedal is learned or forgotten; stock settings not learnable for now.
 
 ## Not verified
 

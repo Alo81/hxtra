@@ -864,7 +864,7 @@ def test_forget_lets_a_levels_cc_go(learn):
 def test_the_bindings_come_from_the_store_and_wait_for_its_load(learn):
     learn.mix = 1
     learn.send(CTX, APP, 0, MAIN)
-    learn.record = bytes(24) + bytes([LEVEL_IDS[4] - B]) + bytes(105)
+    learn.record = bytes(24) + bytes([LEVEL_IDS[4] - B]) + bytes(103)
     learn.m.u32(HS_DATA, 0)                 # not loaded yet: nothing learned, nothing read
     learn.midi(24, 127)
     assert learn.gets == 0 and learn.stored == []
@@ -913,7 +913,7 @@ def test_a_held_level_takes_an_exp_pedal_and_the_stock_still_gets_every_move(lea
 def test_a_128_byte_table_still_reads(learn):
     learn.mix = 1
     learn.send(CTX, APP, 0, MAIN)
-    learn.record = bytes(24) + bytes([LEVEL_IDS[4] - B]) + bytes(105)
+    learn.record = bytes(24) + bytes([LEVEL_IDS[4] - B]) + bytes(103)
     learn.exp(1, 1.0)
     learn.midi(24, 127)
     assert learn.stored == [(LEVEL_IDS[4], 73)], 'the CC as before; EXP 1 unlearned'

@@ -294,7 +294,9 @@ def test_the_top_views_paint_draws_it_too_and_notes_the_view(page):
     paint(page, 'mp_draw_top')
     assert page.texts and page.fills[0] == (0, 0, 320, 240, 0)
     page.show(CAT, 0)
-    page.m.call(MOD + page.sym['mp_section'], VIEW)     # leaving: the top view's widgets drawn again
+    page.m.call(MOD + page.sym['mp_section'], VIEW)     # leaving: under the step's widget lock, nothing yet (the frame
+    assert page.m.calls(CLEAR) == []                    # clear takes the UI loop's paint lock: test_snapshot_mixer_lock.py)
+    page.m.call(MOD + page.sym['mp_done'], EVENT, VIEW)  # the handler done: the top view's widgets drawn again
     assert [c[0] for c in page.m.calls(TEXT_INVAL)] == [TOP + 8, TOP + 0x60, TOP + 0x90]
     assert [c[0] for c in page.m.calls(IMAGE_INVAL)] == [TOP + 0x110 + 0x24 * k for k in range(6)]
     assert len(page.m.calls(CLEAR)) == 1 and tuple(page.m.calls(REDRAW)[-1][:2]) == (1, 1)

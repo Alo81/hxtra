@@ -68,6 +68,7 @@
 .equ D_EVENT, 8                     @ the event whose knob or key code was changed, or 0
 .equ D_SAVED, 12                    @ that code
 .equ D_SHOWN, 13                    @ the drawn page shown, plus 1; 0 none
+.equ D_RESTORE, 14                  @ 1: the stock screen is back, mp_restore due once the handler has let the widget lock go
 .equ D_FB, 16                       @ the framebuffer being painted
 
 .thumb_func
@@ -318,8 +319,8 @@ mp_release:                         @ PAGE> released on the section's last page,
     b mp_keyed
 
 .thumb_func
-mp_done:                            @ after either handler (event, view): the event's code back as it came
-    adr.w r2, mp_data
+mp_done:                            @ after either handler (event, view): the event's code back as it came; a due restore, now that
+    adr.w r2, mp_data               @ no widget lock is held
     ldr r1, [r2, #D_EVENT]
     cmp r1, r0
     bne 1f
@@ -327,7 +328,12 @@ mp_done:                            @ after either handler (event, view): the ev
     strb r3, [r0, #KNOB]
     movs r3, #0
     str r3, [r2, #D_EVENT]
-1:  bx lr
+1:  ldrb r3, [r2, #D_RESTORE]
+    cbz r3, 2f
+    movs r3, #0
+    strb r3, [r2, #D_RESTORE]
+    b mp_restore
+2:  bx lr
 
 .thumb_func
 mp_enter:                           @ before the Global Settings panel's first-show setup (-, -, view): left in the Mixer, it opens at Ins/Outs;
@@ -362,7 +368,11 @@ mp_enter:                           @ before the Global Settings panel's first-s
 1:  bx lr
 
 .thumb_func
-mp_section:                         @ after the section's page paint (view): a drawn page repainted, or the stock screen back
+mp_section:                         @ after the section's page paint (view): a drawn page repainted, or the stock screen back. The
+                                    @ page step paints under the widget lock, and mp_restore's frame clear takes the UI loop's
+                                    @ paint lock (0x281f3d30), which the loop holds while the views' paints take the widget lock:
+                                    @ cleared here, the two tasks deadlocked (the unit froze, then the watchdog reset it). So the
+                                    @ restore waits for mp_done, after the key or turn handler, outside the lock, as stock clears.
     push {r4, r5, r6, lr}
     mov r4, r0
     adr.w r5, mp_data
@@ -378,7 +388,8 @@ mp_section:                         @ after the section's page paint (view): a d
     blx r3
     pop {r4, r5, r6, pc}
 2:  cbz r6, 3f
-    bl mp_restore
+    movs r1, #1
+    strb r1, [r5, #D_RESTORE]
 3:  pop {r4, r5, r6, pc}
 
 .thumb_func

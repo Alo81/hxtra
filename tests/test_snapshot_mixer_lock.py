@@ -99,3 +99,31 @@ def test_the_stock_page_is_whole_when_the_ui_loop_paints_before_the_restore(snap
     lit = [(f[120:] > 40).any(-1).sum() for f in screens]
     assert lit[0] > 1000, 'page 2 drawn'
     assert (screens[0] == screens[1]).all(), f'the bottom half lost to a paint before the restore (lit px {lit})'
+
+
+def test_an_upper_knob_turn_on_a_drawn_page_stays_on_it_and_leaves_no_lock_held(snapshot):
+    """The review expected the Upper Knob to leave a drawn page (the section change through TURN). It does not: mp_turn takes the
+    turn of knob codes 0..4 for the page's own levels (the Upper Knob's is the output level) and hands the stock handler an
+    ignored code, so the stock section step never runs. The turn (CC 41 of Panel MIDI, a class 2 event) keeps the section and
+    the page, changes the level, and holds no widget lock afterwards, whatever clears it makes."""
+    from test_snapshot_panel_midi import on
+    s = on(snapshot('forget2_mixer2'))
+    clears, depth = watch(s)
+    press(s, PAGE_RIGHT)                       # Main L, the first drawn page
+    where = (s.u8(GS + 0xa), s.u8(GS + 0xb))
+    del clears[:]
+    snapemu.midi_in(s, 0, 41, 65)
+    assert (s.u8(GS + 0xa), s.u8(GS + 0xb)) == where, 'the Upper Knob does not leave a drawn page'
+    assert clears == [0] * len(clears), f'a frame clear under the widget lock (depths {clears})'
+    assert depth[0] == 0
+
+
+def test_leaving_a_drawn_page_by_view_clears_outside_the_widget_lock(snapshot):
+    """VIEW (key 5) from a drawn page leaves Global Settings for another view: no clear under the widget lock, none left held."""
+    s = snapshot('forget2_mixer2')
+    clears, depth = watch(s)
+    press(s, PAGE_RIGHT)
+    del clears[:]
+    press(s, 5)
+    assert clears == [0] * len(clears), f'a frame clear under the widget lock (depths {clears})'
+    assert depth[0] == 0

@@ -13,7 +13,9 @@
 .equ CLICK, 3                       @ a release before a hold, posted after the release
 .equ HOLD, 5
 .equ FS1_CODE, 12                   @ footswitches 1..5 are key codes 12..16
-.equ TOUCHES, 3                     @ codes 9..11 are touches on footswitches 1..3
+.equ VKEY_FIRST, 32                 @ Panel MIDI's private key codes 32..36 (CC 9 = 47..51) press FS6..FS10; no real control has them
+.equ VIRTUAL_KEYS, 5
+.equ TOUCHES, 3                    @ codes 9..11 are touches on footswitches 1..3
 .equ TOUCHED, 0x7d                  @ the handler's object: footswitch k touched at +0x7d + k, which its touch hold needs
 .equ STOMP, 2                       @ the footswitch function that toggles blocks
 .equ TUNER, 0                       @ FS6..FS10 Function's value in TAP/Tunr's place; the others are function value + 1
@@ -58,6 +60,9 @@ lp_event:                           @ r0 event {1 key, code, -, -, type}, r1 the
     cmp r0, #1
     bne pass
     ldrb r7, [r4, #1]
+    subs r0, r7, #VKEY_FIRST
+    cmp r0, #VIRTUAL_KEYS
+    blo vkey
     subs r7, #FS1_CODE
     cmp r7, #SWITCHES
     bhs touch
@@ -122,6 +127,13 @@ click:
     strb.w r0, [r8, r7]
     add.w r0, r7, #FS1_CODE
     bl replay
+    b out
+vkey:                               @ a virtual key r0 = 0..4: a press runs FS6+r0's function on footswitch 1's state (r7 = 0); other types do nothing; none reach the stock handler
+    ldr r1, [r4, #4]
+    cmp r1, #PRESS
+    bne out
+    movs r7, #0
+    bl virtual_press
     b out
 touch:                              @ the touch hold of a footswitch held for an action or a Global EQ exit would ask "Assign block to FS?"
     adds r7, #FS1_CODE - 9

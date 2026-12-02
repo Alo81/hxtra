@@ -719,3 +719,27 @@ def test_mixer_stays_put_in_the_tuner_and_in_global_settings(h, view):
     h.virtual_function(9, MIXER)
     h.run(*held(13))
     assert h.requests() == [] and h.m.read(GLOBAL_SETTINGS + 0xa, 1)[0] == 0
+
+
+@pytest.mark.parametrize('n', range(5))
+def test_a_virtual_key_press_runs_its_fs6_to_fs10_function(h, n):
+    """Panel MIDI's private key codes 32..36 (CC 9 = 47..51) press FS6..FS10; the stock handler never sees them."""
+    h.virtual_function(6 + n, STOMP)
+    h.node(2, kind=2, cc=20 + n, block=5)
+    h.bypassed[5] = 1
+    h.order.clear()
+    assert h.run((32 + n, PRESS)) == ([], 0)
+    assert [o for o in h.order if o[0] in ('get', 'control')] == [('get', 5), ('control', CONTROLLERS, 8, 20 + n, ON)]
+    h.order.clear()
+    assert h.run((32 + n, RELEASE), (32 + n, CLICK), (32 + n, HOLD)) == ([], 0), 'the other types do nothing and stay ours'
+    assert [o for o in h.order if o[0] in ('get', 'control')] == []
+
+
+def test_a_virtual_key_press_runs_a_dispatch_function_on_footswitch_1(h):
+    h.virtual_function(8, PRESET_UP)
+    assert h.run((34, PRESS)) == ([], 0)
+    assert h.cases == [('switch', 0, PRESET_UP + 1, 1), ('switch', 0, PRESET_UP + 1, 0)]
+
+
+def test_codes_just_outside_the_virtual_keys_pass(h):
+    assert h.run((31, PRESS), (37, PRESS)) == ([(31, PRESS), (37, PRESS)], 0)

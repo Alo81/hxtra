@@ -76,3 +76,26 @@ def test_page_right_wrapping_from_the_last_page_clears_the_frame_outside_the_wid
     assert clears, 'the stock screen comes back with a clear'
     assert clears == [0] * len(clears), f'a frame clear under the widget lock (depths {clears})'
     assert depth[0] == 0
+
+
+def test_the_stock_page_is_whole_when_the_ui_loop_paints_before_the_restore(snapshot):
+    """The restore now runs after the handler has let the widget lock go, so the UI loop can paint the stock page's columns
+    first (and take them as drawn) before the clear wipes the buffer: the restore paints the page again. Seen on the unit
+    (HXtra_panel_midi_2's first image, run dbg_4b): page 2's top drawn, its bottom half black until the next press."""
+    PAGE, TOP_UPDATE = 0x28dce854, 0x28dcf4d8
+    screens = []
+    for paint_between in (False, True):
+        s = snapshot('forget2_mixer2')
+        press(s, PAGE_RIGHT)                   # Main L
+        fb = snapemu.FB0 + snapemu.FB_BYTES * s.u32(snapemu.FB_NEXT)
+        snapemu.screen(s, fb)
+        s.u8(GS + 0xb, s.u8(GS + 0xb) - 1)     # the stock PAGE< step: the page, its paint, the top view (under the lock)
+        s.call(PAGE, GS)
+        s.call(TOP_UPDATE, s.u32(GS))
+        if paint_between:
+            snapemu.screen(s, fb)              # the UI loop paints as soon as the handler lets the lock go
+        s.call(s.sym('mp_done'), s.scratch(bytes(8)), GS)      # after the handler: the restore (no event of ours)
+        screens.append(snapemu.screen(s, fb))
+    lit = [(f[120:] > 40).any(-1).sum() for f in screens]
+    assert lit[0] > 1000, 'page 2 drawn'
+    assert (screens[0] == screens[1]).all(), f'the bottom half lost to a paint before the restore (lit px {lit})'

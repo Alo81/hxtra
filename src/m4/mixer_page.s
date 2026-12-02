@@ -332,7 +332,17 @@ mp_done:                            @ after either handler (event, view): the ev
     cbz r3, 2f
     movs r3, #0
     strb r3, [r2, #D_RESTORE]
-    b mp_restore
+    push {r4, lr}
+    ldr r4, [r2, #D_PANEL]
+    bl mp_restore
+    ldr r3, =LOCK                   @ the page painted again: the UI loop may have drawn its columns since the step (and taken
+    blx r3                          @ them as drawn), before the clear wiped them
+    mov r0, r4
+    ldr r3, =PAGE_PAINT
+    blx r3
+    ldr r3, =UNLOCK
+    blx r3
+    pop {r4, pc}
 2:  bx lr
 
 .thumb_func

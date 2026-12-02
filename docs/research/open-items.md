@@ -18,10 +18,8 @@
 3. The on-screen message when MIDI Learn learns or forgets.
 
 **Waiting on the user**
-1. (Decided 2026-12-02, not built yet: next step.) Panel MIDI Save guards: ignore a repeated CC 9 = 3 for ~1 s (stock tick),
-   and CC 9 = 39 does nothing on the Save screen. Brief: the "Save guards" follow-up in the SDD ledger (`.superpowers/sdd/`).
-2. An HX Edit backup with a non-empty file 7 (Issue #2 below).
-3. Open: on the Mixer page the first Upper Knob -1 after a +1 was lost once (run `panel_midi_3`; `mp_turn`/`mp_step`?).
+1. An HX Edit backup with a non-empty file 7 (Issue #2 below).
+2. Open: on the Mixer page the first Upper Knob -1 after a +1 was lost once (run `panel_midi_3`; `mp_turn`/`mp_step`?).
 
 **Recent decisions (2026-12-01)**
 - Mixers: Off / Mono / Stereo switches, separate for Output and Input; each mode keeps its own settings; per-source balance (no

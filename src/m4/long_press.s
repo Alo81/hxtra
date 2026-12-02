@@ -133,7 +133,9 @@ vkey:                               @ a virtual key r0 = 0..4: a press runs FS6+
     cmp r1, #PRESS
     bne out
     movs r7, #0
+    ldrb.w r8, [r5, #PRESSED]       @ virtual_press sets and clears footswitch 1's pressed byte for the dispatch: the real FS1's put back
     bl virtual_press
+    strb.w r8, [r5, #PRESSED]
     b out
 touch:                              @ the touch hold of a footswitch held for an action or a Global EQ exit would ask "Assign block to FS?"
     adds r7, #FS1_CODE - 9

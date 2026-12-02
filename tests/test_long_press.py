@@ -743,3 +743,14 @@ def test_a_virtual_key_press_runs_a_dispatch_function_on_footswitch_1(h):
 
 def test_codes_just_outside_the_virtual_keys_pass(h):
     assert h.run((31, PRESS), (37, PRESS)) == ([(31, PRESS), (37, PRESS)], 0)
+
+
+@pytest.mark.parametrize('pressed', [0, 1])
+@pytest.mark.parametrize('code, function', [(32, STOMP), (34, PRESET_UP), (33, TOGGLE_EXP)])
+def test_a_virtual_key_press_leaves_footswitch_1s_pressed_byte_as_it_was(h, pressed, code, function):
+    """virtual_press runs on footswitch 1's state and clears / sets its pressed byte (object +0x78) for the dispatch; a Panel MIDI
+    key code is no footswitch, so the vkey path puts back what the real FS1 had: a CC 9 = 47..51 while FS1 is down leaves it down."""
+    h.virtual_function(6 + code - 32, function)
+    h.m.u8(OBJ + 0x78, pressed)
+    assert h.run((code, PRESS)) == ([], 0)
+    assert h.m.read(OBJ + 0x78, 1)[0] == pressed

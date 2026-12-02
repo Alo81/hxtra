@@ -11,6 +11,7 @@
 .syntax unified
 .thumb
 .include "hxtra.inc"
+.equ VKEY_FIRST, 32                 @ long_press.s's private key codes 32..36 (FS6..FS10 pressed): CC 9 = 47..51
 .equ GLOBAL_CC, 0x28d9b121          @ (cc, value): the global-function CCs, as MIDI receive calls it: 68 tuner, 71 FS mode, 72 preset, 75..77 knobs
 .equ REQUEST_VIEW, 0x28d96321       @ (view): the UI task switches to it, as long_press.s go_home
 .equ REQUEST_PANEL, 0x28d9638d      @ (panel): the view's panel
@@ -278,6 +279,6 @@ pm_ev:                              @ {class, code, 0, 0, i32 value}: class 1 a 
     EV 1, \k, 5
     EV 1, \k, 2
     .endr
-    .irp k, 32, 33, 34, 35, 36      @ 37..41: FS6..10, key VKEY_FIRST + n: a press, taken by lp_event
-    EV 1, \k, 1
+    .irp n, 0, 1, 2, 3, 4           @ 37..41: FS6..10, key VKEY_FIRST + n: a press, taken by lp_event
+    EV 1, VKEY_FIRST + \n, 1
     .endr

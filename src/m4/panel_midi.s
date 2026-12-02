@@ -96,7 +96,7 @@ pm_keys:                            @ r0 the address of N events, r1 N -> r0 1 w
     push {r4, r5, r6, lr}           @ room for SPARE bytes besides it is checked once before the first put (KEY_PUT stops the unit
     mov r4, r0                      @ with fewer than 8 free); a controller's flood drops events, and nothing here waits in MIDI
     mov r5, r1                      @ receive's task
-    ldr r0, =QUEUE
+    ldr r0, =QUEUE                  @ KEY_ROOM is read without the queue's lock: SPARE absorbs what other producers put before ours
     ldr r3, =KEY_ROOM
     blx r3
     lsls r1, r5, #3
@@ -113,6 +113,39 @@ pm_keys:                            @ r0 the address of N events, r1 N -> r0 1 w
     pop {r4, r5, r6, pc}
 2:  movs r0, #0
     pop {r4, r5, r6, pc}
+
+pm_busy:                            @ r0 the address of N events, r1 N -> r0 1 when a class 1 event queued has the class and code of one of
+    push {r4, r5, r6, r7, r8, lr}   @ them. KEY_PUT drops a class 1 event equal to a queued one (0x28db89dc..89f4, which walks a copy of
+    ldr r2, =QUEUE                  @ the queue's struct: 0x28db9b90 gives the element at base [+0] + read offset [+8], 0x28db9ae0
+    ldr r3, [r2, #0x1c]             @ moves it on by 8, wrapping at size [+4]; the count is (write total [+0x1c] - read total [+0x10])
+    ldr r4, [r2, #0x10]             @ / 8), so a release can go missing and leave the key pressed: a group meeting one is dropped whole.
+    subs r3, r3, r4                 @ Only the consumer removes events meanwhile, so the scan needs no lock. Turns (class 2) merge in
+    lsrs r3, #3                     @ the stock and are not asked.
+    ldr r4, [r2, #4]
+    ldr r5, [r2, #8]
+    ldr r2, [r2]
+    movs r7, #0
+    cbz r3, 3f
+1:  ldrh r6, [r2, r5]               @ a queued event's class and code
+    mov r7, r0
+    mov r8, r1
+2:  ldrh r12, [r7]
+    cmp r12, r6
+    beq 4f
+    adds r7, #8
+    subs r8, #1
+    bne 2b
+    adds r5, #8
+    cmp r5, r4
+    it hs
+    subhs r5, r5, r4
+    subs r3, #1
+    bne 1b
+    movs r7, #0
+3:  mov r0, r7
+    pop {r4, r5, r6, r7, r8, pc}
+4:  movs r7, #1
+    b 3b
 
 pm_call:                            @ GLOBAL_CC(r0, r1)
     ldr r3, =GLOBAL_CC
@@ -150,7 +183,14 @@ pm_group:                           @ r0 A_GRP0 + a group: its events from pm_ev
     ldrb r1, [r1]
     adr.w r0, pm_ev
     add.w r0, r0, r1, lsl #3
-    mov r1, r2
+    mov r5, r2
+    mov r6, r0
+    mov r1, r5
+    bl pm_busy
+    cmp r0, #0
+    bne pm_took                @ a key of the group is still queued: the whole group dropped
+    mov r0, r6
+    mov r1, r5
     bl pm_keys
     b pm_took
 pm_play:                            @ as the Home key: view 0, then its panel 1

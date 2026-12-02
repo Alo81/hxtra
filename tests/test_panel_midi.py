@@ -15,6 +15,7 @@ PANEL_ID = IDS['mixer_page.panel_midi']
 PM_MOD = 0x28ea0000                         # panel_midi.s, next to the usb_monitor.s module at MOD
 GLOBAL_CC, KEY_PUT, KEY_ROOM = 0x28d9b120, 0x28db88fc, 0x28db9a58
 REQUEST_VIEW, REQUEST_PANEL, CURRENT_VIEW = 0x28d96320, 0x28d9638c, 0x28128260
+RING, RING_SIZE, QUEUE = 0x28e80000, 0x1000, 0x281f3db0
 _pm = {}
 
 
@@ -40,11 +41,37 @@ class PanelMonitor(LearnMonitor):
         self.globals, self.keys, self.views, self.room = [], [], [], 8000
         self.m.load(PM_MOD, _pm['code'])
         self.m.stub(GLOBAL_CC, lambda m: self.globals.append((m.reg('r0'), m.reg('r1'))))
-        self.m.stub(KEY_PUT, lambda m: self.keys.append(m.read(m.reg('r0'), 8)))
+        for off, v in ((0, RING), (4, RING_SIZE), (8, 0), (0xc, 0), (0x10, 0), (0x14, 0), (0x18, 0), (0x1c, 0)):
+            self.m.u32(QUEUE + off, v)          # the key queue's struct: base, size, read and write offsets, then the totals
+        self.m.stub(KEY_PUT, self.key_put)
         self.m.stub(KEY_ROOM, lambda m: m.reg('r0', self.room))
         self.m.stub(REQUEST_VIEW, lambda m: self.views.append(('view', m.reg('r0'))))
         self.m.stub(REQUEST_PANEL, lambda m: self.views.append(('panel', m.reg('r0'))))
         self.current_view = 1
+
+    def queued(self):
+        """The events in the emulated ring, as the stock walks it: from the read offset, (write total - read total) / 8 of them."""
+        base, size, head = (self.m.u32(QUEUE + o) for o in (0, 4, 8))
+        n = (self.m.u32(QUEUE + 0x1c) - self.m.u32(QUEUE + 0x10)) // 8
+        return [self.m.read(base + (head + 8 * i) % size, 8) for i in range(n)]
+
+    def preload(self, *events):
+        """Events already waiting in the queue, as another producer left them."""
+        for e in events:
+            self.enqueue(e)
+
+    def enqueue(self, e):
+        base, size, tail = (self.m.u32(QUEUE + o) for o in (0, 4, 0xc))
+        self.m.write(base + tail, e)
+        self.m.u32(QUEUE + 0xc, (tail + 8) % size)
+        self.m.u32(QUEUE + 0x1c, self.m.u32(QUEUE + 0x1c) + 8)
+
+    def key_put(self, m):
+        """KEY_PUT 0x28db88fc: a class 1 event equal to a queued one is dropped (0x28db89dc..89f4), else it joins the ring."""
+        e = m.read(m.reg('r0'), 8)
+        self.keys.append(e)
+        if not (e[0] == 1 and e in self.queued()):
+            self.enqueue(e)
 
     @property
     def current_view(self):
@@ -173,3 +200,60 @@ def test_a_click_puts_press_and_release_together_or_nothing(panel):
     panel.room = 64 + 8                # room for one event, not two
     panel.midi(9, 35)
     assert panel.keys == [], 'never a press without its release'
+
+
+def test_a_release_still_queued_drops_the_click(panel):
+    """The stock drops a put equal to a queued event: a new press and release against a queued release would leave the key pressed."""
+    panel.on = 1
+    panel.preload(ev(1, 5, 2))
+    panel.midi(9, 35)
+    assert panel.keys == [] and panel.queued() == [ev(1, 5, 2)]
+
+
+def test_a_queued_hold_event_drops_the_hold(panel):
+    panel.on = 1
+    panel.preload(ev(1, 12, 5))
+    panel.midi(9, 42)
+    assert panel.keys == []
+
+
+def test_a_queued_event_of_another_key_lets_the_click_in(panel):
+    panel.on = 1
+    panel.preload(ev(1, 6, 2))
+    panel.midi(9, 35)
+    assert panel.keys == click(5) and panel.queued() == [ev(1, 6, 2)] + click(5)
+
+
+def test_an_empty_queue_takes_the_click_and_a_repeat_after_it_is_dropped(panel):
+    panel.on = 1
+    panel.midi(9, 35)
+    assert panel.keys == click(5)
+    panel.midi(9, 35)
+    assert panel.keys == click(5), 'the press and release are still queued'
+
+
+def test_a_queued_turn_does_not_block_a_turn(panel):
+    panel.on = 1
+    panel.preload(ev(2, 3, 1))
+    panel.midi(41, 65)
+    assert panel.keys == [ev(2, 3, 1)]
+
+
+def test_a_turn_needs_room_for_one_event_and_the_spare(panel):
+    panel.on = 1
+    panel.room = 64 + 7
+    panel.midi(41, 65)
+    assert panel.keys == []
+    panel.room = 64 + 8
+    panel.midi(41, 65)
+    assert panel.keys == [ev(2, 3, 1)]
+
+
+def test_the_chord_needs_room_for_four_events(panel):
+    panel.on = 1
+    panel.room = 64 + 31
+    panel.midi(9, 3)
+    assert panel.keys == []
+    panel.room = 64 + 32
+    panel.midi(9, 3)
+    assert len(panel.keys) == 4

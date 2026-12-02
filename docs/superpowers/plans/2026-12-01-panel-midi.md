@@ -53,7 +53,7 @@ key code that `lp_event` (`src/m4/long_press.s`) turns into `virtual_press`.
   `{class, code, 0, 0, u32 value}` (8 bytes), as `tools/hx_input.py` `event()` builds them.
 - Addresses (3.80): `GLOBAL_CC` = `0x28d9b120`, `KEY_PUT` = `0x28db88fc`, `KEY_ROOM` = `0x28db9a58` (queue → free bytes),
   `QUEUE` = `0x281f3db0`, `REQUEST_VIEW` = `0x28d96320`, `REQUEST_PANEL` = `0x28d9638c`, `CURRENT_VIEW` = `0x28128260` (byte;
-  1 = Play). Call each with bit 0 set. `VKEY_FIRST` = 32 (codes 32..36: no real control uses them; real codes are 0..16).
+  0 = Play View, 1 = Edit view). Call each with bit 0 set. `VKEY_FIRST` = 32 (codes 32..36: no real control uses them; real codes are 0..16).
 
 ## Review Focus
 
@@ -143,7 +143,7 @@ Expected: FAIL (no `panel_midi` setting; CC 9 binds).
   Test fixture `panel` in `tests/test_panel_midi.py`: `LearnMonitor` (imported from `test_usb_monitor`) plus these attributes:
   `panel.globals` (a list of `(cc, value)` per `GLOBAL_CC` call), `panel.keys` (a list of the 8 bytes at r0 per `KEY_PUT` call),
   `panel.views` (`('view', n)` / `('panel', n)` per `REQUEST_VIEW` / `REQUEST_PANEL` call), `panel.room` (what the `KEY_ROOM`
-  stub returns, default 8000), `panel.current_view` (the byte at `CURRENT_VIEW`, default 1) and `panel.on` (the setting's value).
+  stub returns, default 8000), `panel.current_view` (the byte at `CURRENT_VIEW`, default 0, the Play View) and `panel.on` (the setting's value).
 
 - [ ] **Step 1: Write the failing tests**
 

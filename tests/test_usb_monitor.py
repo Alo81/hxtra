@@ -1078,3 +1078,21 @@ def test_a_learned_byte_on_a_fixed_map_cc_is_ignored(learn):
     learn.send(CTX, APP, 0, MAIN)
     learn.midi(9, 127)
     assert learn.stored == [] and tuple(learn.m.calls(CONTROLLERS_CC)[-1])[2] == 9
+
+
+def test_learn_refuses_exactly_the_fixed_map_ccs_across_0_to_127(learn):
+    """The mask ml_fixed against the spec's list (panel-midi.md): CC 9, 11..20 and 37..42; every other CC a held setting takes, with the first CC bound and the held setting let go."""
+    fixed = {9, *range(11, 21), *range(37, 43)}
+    refused, bound = set(), set()
+    for cc in range(128):
+        learn.puts.clear()
+        learn.mix = 1
+        learn.send(CTX, APP, 0, MAIN)
+        learn.hold(LEVEL_IDS[9])
+        learn.midi(cc, 100)
+        if learn.held() == LEVEL_IDS[9] and not learn.puts:
+            refused.add(cc)
+        else:
+            bound.add(cc)
+    assert refused == fixed, f'refused {sorted(refused ^ fixed)} differently from the spec'
+    assert bound == set(range(128)) - fixed

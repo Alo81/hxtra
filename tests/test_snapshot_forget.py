@@ -11,6 +11,7 @@ import struct
 
 import pytest
 
+import setting_ids
 import snapemu
 
 SNAP = 'forget2_mixer2'
@@ -86,7 +87,8 @@ def apply_learned(s, keep_panel):
     s.u8(GS + 0xb, 0)
     s.call(PAGE, GS, steps=20_000_000)
     snapemu.screen(s)
-    ids = [s.u16(0x28e41430 + 2 * k) for k in range(3)]       # the Mixer section's slot IDs (patch_menu's table for section 9)
+    names = setting_ids.by_name()                               # the Mixer section's page-1 slot IDs (its table in the cave moves as the
+    ids = [names[n] for n in ('io_mixer.on', 'input_mixer.on', 'output_mixer.cc')]      # cave grows, so not read from a fixed address)
     if not keep_panel:
         s.u32(s.sym('usb_monitor.s:ml_panel'), 0)
     views = []

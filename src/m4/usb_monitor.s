@@ -502,7 +502,16 @@ ml_cc:                              @ r0 a source (CC 0..127, EXP 1/2 at ML_EXP)
     mov r4, r0
     cmp r4, #ML_CCS
     bhs ml_none
-    bl ml_load
+    cmp r4, #ML_EXP
+    bhs 4f
+    adr.w r0, ml_fixed              @ a CC the fixed MIDI maps own (Panel MIDI's, the Output Mixer's windows) is never learned or
+    lsrs r1, r4, #5                 @ bound: a held setting stays held, and the CC goes on to the stock
+    ldr r0, [r0, r1, lsl #2]
+    and r1, r4, #31
+    lsrs r0, r0, r1
+    lsls r0, r0, #31
+    bne ml_none
+4:  bl ml_load
     cbz r0, ml_none
     mov r5, r0
     ldr r6, =VIRT_HELD
@@ -644,6 +653,9 @@ ml_loaded:                          @ 1 once the table has been read from the st
     .byte 0
 ml_table:
     .space ML_CCS
+.p2align 2
+ml_fixed:                           @ one bit a CC 0..127: 9, 11..20, 37..42
+    .word 0x1ffa00, 0x7e0, 0, 0
 .endif
 
 .p2align 2

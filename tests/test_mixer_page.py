@@ -389,3 +389,10 @@ def test_a_knob_held_down_arms_midi_learn_for_its_level_until_a_release(page):
     page.show(CAT, 0)
     page.press(0)
     assert held(page) == 0, 'off a drawn page: no level'
+
+
+def test_panel_midi_is_page_2_slot_2_off_by_default():
+    assert mp.PAGES[1] == ('mixer_page.learn_clear', 'mixer_page.panel_midi', None)
+    s = {x.key: x for x in mp.SETTINGS}['panel_midi']
+    assert s.values == (b'Off', b'On') and s.default == 0 and s.label == b'Panel\nMIDI'
+    assert setting_ids.packing()[0x111] == (setting_ids.STORE, 9, 1)

@@ -13,10 +13,11 @@ FLAG = 'HX_IO_MIX'
 WEB = False
 ORDER = 104                         # after input_mixer (103)
 TITLE = 'Mixer'
-PAGES = (('io_mixer.on', 'input_mixer.on', 'output_mixer.cc'), ('mixer_page.learn_clear', None, None)) + ((None, None, None),) * 8
+PAGES = (('io_mixer.on', 'input_mixer.on', 'output_mixer.cc'), ('mixer_page.learn_clear', 'mixer_page.panel_midi', None)) + ((None, None, None),) * 8
 FIRST = 2                           # the section's first page drawn here
 SETTINGS = (     # MIDI Learn's Forget All (src/m4/usb_monitor.s ml_dlg_open): a press asks, and OK lets every learned controller go
     Setting('learn_clear', b'Learn\nMIDI', (b'Forget',)),      # MIDI over Learn; 'Forget All' is too wide [verified on unit]
+    Setting('panel_midi', b'Panel\nMIDI', (b'Off', b'On')),    # the panel's controls over MIDI (Panel MIDI plan)
 )
 
 TURN, TURN_STOCK = 0x28dcf140, bytes.fromhex('38b5 0c46')        # (event, panel): a knob turn; push {r3-r5,lr}; mov r4,r1

@@ -134,6 +134,7 @@ VIRTUAL = (   # (virtual ID, container ID, first bit, bits, the '<feature>.<key>
     (0x10e, 112, 16, 7, 'output_mixer.phones_r_level', ''),
     (0x10f, 111, 4, 2, 'poly_idle.bypassed', "tap_color's container, past its color"),
     (0x110, STORE, 8, 1, 'mixer_page.learn_clear', 'one value, never changed: its press opens the Forget All dialog'),
+    (0x111, STORE, 9, 1, 'mixer_page.panel_midi', 'Panel MIDI Off/On'),
 )
 
 

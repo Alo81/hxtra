@@ -809,7 +809,7 @@ def learn(m4emu):
 
 def test_without_a_binding_or_a_hold_a_cc_goes_on_as_before(learn):
     learn.send(CTX, APP, 0, MAIN)
-    assert learn.midi(50, 100) == [] and tuple(learn.m.calls(CONTROLLERS_CC)[-1])[:3] == (0x28125d30, 8, 50)
+    assert learn.midi(23, 100) == [] and tuple(learn.m.calls(CONTROLLERS_CC)[-1])[:3] == (0x28125d30, 8, 23)
     assert learn.stored == [] and learn.puts == [] and learn.gets == 1, 'the table read once from the store'
     learn.midi(21, 1)
     assert learn.gets == 1
@@ -821,11 +821,11 @@ def test_a_held_level_takes_the_next_cc_and_keeps_it(learn):
     learn.hold(LEVEL_IDS[9])
     stock = len(learn.m.calls(CONTROLLERS_CC))
     sent = len(learn.sent)
-    assert learn.midi(50, 127) == []
+    assert learn.midi(23, 127) == []
     assert learn.stored[-1] == (LEVEL_IDS[9], 73) and learn.sent[sent:] == [(3, 9, 73)], 'bound and applied at once'
     assert learn.held() == 0, 'one binding a press'
-    assert learn.puts == [bytes(50) + bytes([LEVEL_IDS[9] - B]) + bytes(79)]
-    learn.midi(50, 0)
+    assert learn.puts == [bytes(23) + bytes([LEVEL_IDS[9] - B]) + bytes(106)]
+    learn.midi(23, 0)
     assert learn.stored[-1] == (LEVEL_IDS[9], 0) and len(learn.m.calls(CONTROLLERS_CC)) == stock
     learn.midi(21, 64)
     assert tuple(learn.m.calls(CONTROLLERS_CC)[-1])[2] == 21, 'another CC still goes on'
@@ -835,10 +835,10 @@ def test_a_level_keeps_one_learned_cc_and_a_learned_cc_wins_over_the_window(lear
     learn.mix, learn.cc = 1, 1              # the window: CC 82..119
     learn.send(CTX, APP, 0, MAIN)
     learn.hold(LEVEL_IDS[0])
-    learn.midi(50, 10)
+    learn.midi(23, 10)
     learn.hold(LEVEL_IDS[0])
     learn.midi(22, 10)
-    assert learn.record[50] == 0 and learn.record[22] == LEVEL_IDS[0] - B, 'the level moved to its new CC'
+    assert learn.record[23] == 0 and learn.record[22] == LEVEL_IDS[0] - B, 'the level moved to its new CC'
     learn.hold(OUT_IDS[2])
     learn.midi(83, 127)                     # the window's level 1, now learned to Send L's own level
     assert learn.stored[-1] == (OUT_IDS[2], 73) and learn.record[83] == OUT_IDS[2] - B
@@ -864,12 +864,12 @@ def test_forget_lets_a_levels_cc_go(learn):
 def test_the_bindings_come_from_the_store_and_wait_for_its_load(learn):
     learn.mix = 1
     learn.send(CTX, APP, 0, MAIN)
-    learn.record = bytes(60) + bytes([LEVEL_IDS[4] - B]) + bytes(67)
+    learn.record = bytes(24) + bytes([LEVEL_IDS[4] - B]) + bytes(105)
     learn.m.u32(HS_DATA, 0)                 # not loaded yet: nothing learned, nothing read
-    learn.midi(60, 127)
+    learn.midi(24, 127)
     assert learn.gets == 0 and learn.stored == []
     learn.m.u32(HS_DATA, 1)
-    learn.midi(60, 127)
+    learn.midi(24, 127)
     assert learn.gets == 1 and learn.stored[-1] == (LEVEL_IDS[4], 73)
 
 
@@ -913,9 +913,9 @@ def test_a_held_level_takes_an_exp_pedal_and_the_stock_still_gets_every_move(lea
 def test_a_128_byte_table_still_reads(learn):
     learn.mix = 1
     learn.send(CTX, APP, 0, MAIN)
-    learn.record = bytes(60) + bytes([LEVEL_IDS[4] - B]) + bytes(67)
+    learn.record = bytes(24) + bytes([LEVEL_IDS[4] - B]) + bytes(105)
     learn.exp(1, 1.0)
-    learn.midi(60, 127)
+    learn.midi(24, 127)
     assert learn.stored == [(LEVEL_IDS[4], 73)], 'the CC as before; EXP 1 unlearned'
 
 
@@ -924,8 +924,8 @@ def test_any_virtual_setting_takes_a_controller_through_virt_pos_and_changed(lea
     learn.send(CTX, APP, 0, MAIN)
     learn.hold(path_a)
     stock = len(learn.m.calls(CONTROLLERS_CC))
-    learn.midi(50, 127)
-    assert learn.record[50] == path_a - B and learn.positions == [(path_a, 1.0)] and learn.stored == []
+    learn.midi(23, 127)
+    assert learn.record[23] == path_a - B and learn.positions == [(path_a, 1.0)] and learn.stored == []
     assert [tuple(c[:2]) for c in learn.m.calls(CHANGED_ALL)] == [(MOD + learn.sym['ml_view'], path_a)]
     assert learn.m.read(MOD + learn.sym['ml_view'] + 0xa, 1) == b'\xff', 'no section: the stock repaint does nothing'
     assert len(learn.m.calls(CONTROLLERS_CC)) == stock, 'a learned CC is the setting\'s alone'
@@ -933,14 +933,14 @@ def test_any_virtual_setting_takes_a_controller_through_virt_pos_and_changed(lea
     learn.apply('um_page', 0x3333)          # Global Settings painted: its panel kept
     learn.pos_changes = 0                   # the setting held that value already: nothing to hear, nothing to repaint
     redraws = len(learn.m.calls(REDRAW))
-    learn.midi(50, 127)
+    learn.midi(23, 127)
     assert len(learn.m.calls(CHANGED_ALL)) == 1 and len(learn.m.calls(REDRAW)) == redraws
     learn.pos_changes = 1
     learn.exp(1, 0.25)
     assert learn.positions[-1] == (path_a, 1.0), 'EXP 1 is not learned'
     learn.hold(path_a)
     learn.exp(1, 0.25)
-    assert learn.record[128] == path_a - B and learn.record[50] == 0, 'one controller a setting'
+    assert learn.record[128] == path_a - B and learn.record[23] == 0, 'one controller a setting'
     assert learn.positions[-1] == (path_a, 0.25) and len(learn.m.calls(REDRAW)) == redraws + 1, 'Global Settings repainted'
     assert tuple(learn.m.calls(CHANGED_ALL)[-1])[:2] == (0x3333, path_a), 'showing: the real panel, so its slot repaints'
 
@@ -949,19 +949,19 @@ def test_held_ids_outside_the_virtual_range_bind_nothing(learn):
     learn.send(CTX, APP, 0, MAIN)
     for pid in (0x40, B):
         learn.hold(pid)
-        learn.midi(50, 127)
-        assert learn.puts == [] and learn.held() == 0 and tuple(learn.m.calls(CONTROLLERS_CC)[-1])[2] == 50
+        learn.midi(23, 127)
+        assert learn.puts == [] and learn.held() == 0 and tuple(learn.m.calls(CONTROLLERS_CC)[-1])[2] == 23
 
 
 def test_forget_of_any_setting(learn):
     path_a = IDS['usb_monitor.path_a']
     learn.hold(path_a)
-    learn.midi(50, 127)
+    learn.midi(23, 127)
     learn.hold(path_a)
     learn.exp(2, 1.0)
     learn.hold(path_a)
     learn.midi(21, 127)
-    assert learn.record[21] == path_a - B and learn.record[50] == learn.record[129] == 0
+    assert learn.record[21] == path_a - B and learn.record[23] == learn.record[129] == 0
     learn.m.call(MOD + learn.sym['ml_forget'], path_a)
     assert learn.record == bytes(130)
 
@@ -1004,7 +1004,7 @@ def test_the_dialog_paints_hxtras_text_and_closes_on_a_kind_nobody_knows(learn):
 
 def test_the_dialogs_ok_forgets_every_binding_for_hxtras_kind_alone(learn):
     path_a = IDS['usb_monitor.path_a']
-    for pid, cc in ((path_a, 50), (LEVEL_IDS[0], 21), (LEVEL_IDS[1], None)):
+    for pid, cc in ((path_a, 23), (LEVEL_IDS[0], 21), (LEVEL_IDS[1], None)):
         learn.hold(pid)
         learn.midi(cc, 127) if cc else learn.exp(1, 1.0)
     assert learn.record.count(0) == 127
@@ -1015,8 +1015,8 @@ def test_the_dialogs_ok_forgets_every_binding_for_hxtras_kind_alone(learn):
     learn.m.call(MOD + learn.sym['ml_dlg_ok'])
     assert learn.record == bytes(130) and len(learn.m.calls(DLG_DONE)) == 1, 'cleared and stored; no DLG_DONE'
     seen = len(learn.positions)
-    learn.midi(50, 127)
-    assert len(learn.positions) == seen and tuple(learn.m.calls(CONTROLLERS_CC)[-1])[:3] == (0x28125d30, 8, 50), "CC 50: the stock's"
+    learn.midi(23, 127)
+    assert len(learn.positions) == seen and tuple(learn.m.calls(CONTROLLERS_CC)[-1])[:3] == (0x28125d30, 8, 23), "CC 23: the stock's"
 
 
 def test_learn_builds_own_the_dialogs_paint_and_ok():

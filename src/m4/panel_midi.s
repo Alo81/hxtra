@@ -21,7 +21,8 @@
 .equ KEY_ROOM, 0x28db9a59           @ (queue) -> its free bytes
 .equ QUEUE, 0x281f3db0
 .equ CURRENT_VIEW, 0x28128260       @ byte: the view shown, 0 Play (big preset name, PAGE steps the footswitch mode), 1 Edit (signal flow)
-.equ PLAY_VIEW, 0                   @ gPlayViewID: the Upper Knob's press opens the preset list there (on Edit it acts on the block)
+.equ SAVE_VIEW, 4                   @ the Save Preset screen: there stock's key listener 0x28d95b94 takes VIEW + ACTION as the quick save
+.equ PLAY_VIEW, 0                  @ gPlayViewID: the Upper Knob's press opens the preset list there (on Edit it acts on the block)
 .equ SPARE, 64                      @ free bytes a group leaves besides its own events: the stock puts keep going
 .equ CC_NINE, 9
 .equ CC_MODE, 37
@@ -34,7 +35,8 @@
 .equ A_PRESET_DOWN, 2
 .equ A_PRESET_UP, 3
 .equ A_TUNER, 4
-.equ A_LIST, 5                      @ Preset List: the Upper Knob's press, only on the Play view
+.equ A_SAVE, 6                      @ the Save chord, never while the Save screen shows
+.equ A_LIST, 5                     @ Preset List: the Upper Knob's press, only on the Play view
 .equ A_GRP0, 16                     @ from here: an event group (pm_grp) of code - A_GRP0
 
 .thumb_func
@@ -165,6 +167,8 @@ pm_nine:                            @ CC 9 by value: the action code in pm_nine_
     bhs pm_group
     cmp r0, #A_LIST
     beq pm_list
+    cmp r0, #A_SAVE
+    beq pm_save
     cmp r0, #A_PLAY
     beq pm_play
     cmp r0, #A_PRESET_DOWN
@@ -174,7 +178,14 @@ pm_nine:                            @ CC 9 by value: the action code in pm_nine_
     cmp r0, #A_TUNER
     beq pm_tuner
     b pm_took                       @ A_NONE: taken, nothing to do
-pm_list:                            @ the Upper Knob's press, while the Play view shows
+pm_save:                            @ CC 9 = 3: the chord opens the Save screen; on it, it would save the preset
+    ldr r1, =CURRENT_VIEW
+    ldrb r1, [r1]
+    cmp r1, #SAVE_VIEW
+    beq pm_took
+    movs r0, #A_GRP0 + 9
+    b pm_group
+pm_list:                          @ the Upper Knob's press, while the Play view shows
     ldr r1, =CURRENT_VIEW
     ldrb r1, [r1]
     cmp r1, #PLAY_VIEW
@@ -228,7 +239,7 @@ HXTRA_SETTING_GET
 pm_nine_tab:                        @ CC 9's value (0..51) -> its action: an A_ code, or A_GRP0 + an event group
     .byte A_PLAY                    @ 0
     .fill 2, 1, A_NONE              @ 1, 2
-    G 9                             @ 3 Save: the VIEW + ACTION chord
+    .byte A_SAVE                    @ 3 Save: the VIEW + ACTION chord, not on the Save screen
     .byte A_NONE                    @ 4
     G 7                             @ 5, 6 PAGE left / right
     G 8

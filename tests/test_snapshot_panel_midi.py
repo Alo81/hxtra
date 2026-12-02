@@ -207,3 +207,19 @@ def test_cc9_47_to_51_reach_only_long_press(snapshot, where):
             assert (s.u8(CURRENT_VIEW), (s.u8(GS + 0xa), s.u8(GS + 0xb))) == (view, page)
             assert changed(before, snapemu.screen(s)) is None and len(s.sent) == sent
             assert s.u8(obj + PRESSED) == fs1, 'a Panel MIDI key is no footswitch: FS1 stays as it was'
+
+
+SAVE_VIEW_ID, PRESET_SAVE = 4, 0x28df0470   # the Save Preset view; the stock preset save (0x28df12ac writes the card)
+
+
+def test_cc9_3_opens_the_save_screen_and_a_second_one_does_not_save(snapshot):
+    """On the Save screen the stock key listener 0x28d95b94 takes VIEW + ACTION as the quick save (it calls 0x28df0470), so a
+    repeated CC 9 = 3 must be refused there: the first opens view 4, the second leaves the screen and calls no save."""
+    s = on(snapshot('home_preset78'))
+    s.stub(PRESET_SAVE)
+    midi_in(s, 0, 9, 3)
+    assert s.u8(CURRENT_VIEW) == SAVE_VIEW_ID and s.calls(PRESET_SAVE) == []
+    shown = snapemu.screen(s)
+    assert midi_in(s, 0, 9, 3) == []
+    assert s.u8(CURRENT_VIEW) == SAVE_VIEW_ID and s.calls(PRESET_SAVE) == [], 'no save'
+    assert (snapemu.screen(s) == shown).all()

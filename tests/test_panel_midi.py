@@ -280,3 +280,15 @@ def test_a_read_total_ahead_of_the_write_total_does_not_loop_the_ring(panel):
     panel.m.u32(QUEUE + 0x10, 0x100)
     panel.midi(9, 35)
     assert panel.keys == click(5)
+
+
+def test_cc9_3_does_nothing_on_the_save_screen(panel):
+    """The stock key listener 0x28d95b94 treats VIEW + ACTION on view 4 (Save Preset) as the quick save, so a second CC 9 = 3 there
+    would write the preset: it is taken and puts nothing. On other views it is the chord that opens the Save screen."""
+    panel.on = 1
+    panel.current_view = 4
+    panel.midi(9, 3)
+    assert panel.keys == []
+    panel.current_view = EDIT_VIEW
+    panel.midi(9, 3)
+    assert len(panel.keys) == 4

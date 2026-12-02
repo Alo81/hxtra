@@ -20,8 +20,8 @@
 .equ KEY_PUT, 0x28db88fd            @ (&event): the 8 bytes into the UI's key queue, under its lock; stops the unit with fewer than 8 free
 .equ KEY_ROOM, 0x28db9a59           @ (queue) -> its free bytes
 .equ QUEUE, 0x281f3db0
-.equ CURRENT_VIEW, 0x28128260       @ byte: 1 the Play view
-.equ PLAY_VIEW, 1
+.equ CURRENT_VIEW, 0x28128260       @ byte: the view shown, 0 Play (big preset name, PAGE steps the footswitch mode), 1 Edit (signal flow)
+.equ PLAY_VIEW, 0                   @ gPlayViewID: the Upper Knob's press opens the preset list there (on Edit it acts on the block)
 .equ SPARE, 64                      @ free bytes a group leaves besides its own events: the stock puts keep going
 .equ CC_NINE, 9
 .equ CC_MODE, 37

@@ -1,5 +1,5 @@
-"""Today's code on the snapshots Panel MIDI starts from (docs/research/features/panel-midi.md, build plan): the Play view (CC 9's
-key events act there) and Global Settings > MIDI/Tempo (the Base Channel), each a control event put through the stock UI event
+"""Today's code on the snapshots Panel MIDI starts from (docs/research/features/panel-midi.md, build plan): the Edit view (firmware view 1,
+the signal flow; CC 9's key events act there) and Global Settings > MIDI/Tempo (the Base Channel), each a control event put through the stock UI event
 post as the key queue's drain puts a real one, and the screen read back. The snapshots (tools/unit/capture.py) hold Line 6's code
 and data and stay local; the tests skip without them. A snapshot folder's unit_page_right.png is the unit's screenshot of the
 same press on the same build (2026-12-01), compared where it is there."""
@@ -16,7 +16,7 @@ SETTING_GET, SETTING_TURN = 0x28e1ef64, 0x28e20158      # (id, &{type, value}); 
 GS, PAGE = 0x2812957c, 0x28dce854              # the Global Settings view (+0xa section, +0xb page); its page paint
 MIDI_TEMPO_IDS = 0x28e3b570                    # section 4's setting IDs, 3 a page
 CURRENT_VIEW = 0x28128260
-PLAY, GLOBAL_SETTINGS = 1, 3
+EDIT, GLOBAL_SETTINGS = 1, 3                   # the firmware's view IDs (docs/research/m4/home-screen.md); 0 is Play
 PRESS, RELEASE = 1, 2
 PAGE_RIGHT, KNOB1, KNOB4 = 8, 0, 3
 
@@ -47,12 +47,12 @@ def like_unit(s, screen, rows=slice(None)):
 
 
 @pytest.mark.parametrize('name, title', [('home_preset78', 'Input'), ('home_loop_gate_comp', 'FX Loop')])
-def test_page_right_on_the_play_view_shows_the_selected_blocks_next_knob_page(snapshot, name, title):
+def test_page_right_on_the_edit_view_shows_the_selected_blocks_next_knob_page(snapshot, name, title):
     """PAGE> pressed and released: the bottom half (the selected block's knobs) repainted with its second page, the chain
     above it left as it was. As the unit drew it, pixel for pixel; home_preset78 below its title row, whose edited marker the
     unit showed after a preset restore."""
     s = snapshot(name)
-    assert s.u8(CURRENT_VIEW) == PLAY and not s.merged['lost']
+    assert s.u8(CURRENT_VIEW) == EDIT and not s.merged['lost']
     before = snapemu.screen(s)
     press(s, PAGE_RIGHT)
     after = snapemu.screen(s)

@@ -6,7 +6,8 @@ code and data and stay local; the tests skip without them.
 
 Views by the firmware's IDs (the view table 0x28e25098, docs/research/m4/home-screen.md): 0 gPlayViewID, the big preset name over
 the footswitch strips (the manual's Performance view); 1 gEditViewID, the signal flow over the selected block's knobs, where
-home_preset78 was captured (test_snapshot_panel.py's PLAY); 3 Global Settings; 6 Global EQ. VIEW steps between 1 and 0."""
+home_preset78 was captured (test_snapshot_panel.py's EDIT); 3 Global Settings; 6 Global EQ; 8 the preset list. VIEW steps
+between 1 and 0."""
 import struct
 
 import pytest
@@ -25,13 +26,13 @@ LISTENERS = 0x281f5d50              # POST's listener lists, class c's at +8c: n
 BANK_WAIT = 0x4f                    # the object's byte: a footswitch press held back for a two-switch bank step (modes 2, 3)
 PRESSED = 0x78                      # the object's footswitch k pressed at +0x78 + k
 FS1_CODE = 12
-PLAY_VIEW, EDIT_VIEW, GLOBAL_VIEW, GLOBAL_EQ_VIEW = 0, 1, 3, 6
+PLAY_VIEW, EDIT_VIEW, GLOBAL_VIEW, GLOBAL_EQ_VIEW, PRESET_LIST_VIEW = 0, 1, 3, 6, 8
 # Setting 21's values (the order is the firmware's; docs/research/features/panel-midi.md, Panel MIDI's Task 5 report): the Play
 # view's PAGE</PAGE> handler 0x28dc8618 steps it down / up through 0..3 with a wrap, and the unit steps Stomp, Scroll, Preset,
 # Snapshot that way; the footswitch handler holds a press back for a bank step in 2 and 3 only (the bank modes, Preset then
 # Snapshot), test_setting21_2_and_3_are_the_bank_modes.
 MODES = {'Stomp': 0, 'Scroll': 1, 'Preset': 2, 'Snapshot': 3}
-VIEW_CC, HOME_CC, HOLD_FS1_CC = 35, 0, 42           # CC 9's values: VIEW pressed, the Play view, FS1 held
+VIEW_CC, HOME_CC, LIST_CC, UPPER_PRESS_CC, HOLD_FS1_CC = 35, 0, 14, 40, 42   # CC 9: VIEW, Play view, Preset List, Upper Knob press, FS1 held
 VKEY_CCS = range(47, 52)            # CC 9 = 47..51: FS6..FS10 pressed, key codes 32..36 (long_press.s's lp_event takes them)
 
 
@@ -119,6 +120,46 @@ def test_cc9_35_presses_view_and_cc9_0_goes_to_the_play_view(snapshot):
     assert s.u8(CURRENT_VIEW) == PLAY_VIEW and (snapemu.screen(s) == play).all()
     midi_in(s, 0, 9, HOME_CC)
     assert s.u8(CURRENT_VIEW) == PLAY_VIEW and (snapemu.screen(s) == play).all(), 'already there: nothing changes'
+
+
+@pytest.mark.parametrize('snap', ['home_preset78', 'gs_midi_tempo'])
+def test_cc9_0_lands_on_the_play_view_from_edit_and_global_settings(snapshot, snap):
+    s = on(snapshot(snap))
+    assert s.u8(CURRENT_VIEW) == {'home_preset78': EDIT_VIEW, 'gs_midi_tempo': GLOBAL_VIEW}[snap]
+    before = snapemu.screen(s)
+    assert midi_in(s, 0, 9, HOME_CC) == []
+    assert s.u8(CURRENT_VIEW) == PLAY_VIEW and changed(before, snapemu.screen(s)) is not None
+
+
+def test_the_stock_upper_knob_press_opens_the_preset_list_on_the_play_view_only(snapshot):
+    """The evidence for CC 9 = 14's gate: the plain Upper Knob press (CC 9 = 40, key 3 pressed and released, ungated) opens the
+    preset list (view 8) from the Play view and does nothing visible on the Edit view of home_preset78 (its Input block selected)."""
+    s = on(snapshot('home_preset78'))
+    before = snapemu.screen(s)
+    assert midi_in(s, 0, 9, UPPER_PRESS_CC) == [(1, 3, 1), (1, 3, 2)]
+    assert s.u8(CURRENT_VIEW) == EDIT_VIEW and changed(before, snapemu.screen(s)) is None
+    midi_in(s, 0, 9, HOME_CC)
+    before = snapemu.screen(s)
+    midi_in(s, 0, 9, UPPER_PRESS_CC)
+    assert s.u8(CURRENT_VIEW) == PRESET_LIST_VIEW and changed(before, snapemu.screen(s)) is not None
+
+
+def test_cc9_14_opens_the_preset_list_on_the_play_view(snapshot):
+    s = on(snapshot('home_preset78'))
+    midi_in(s, 0, 9, HOME_CC)
+    before = snapemu.screen(s)
+    assert midi_in(s, 0, 9, LIST_CC) == [(1, 3, 1), (1, 3, 2)]
+    assert s.u8(CURRENT_VIEW) == PRESET_LIST_VIEW and changed(before, snapemu.screen(s)) is not None
+
+
+@pytest.mark.parametrize('snap', ['home_preset78', 'gs_midi_tempo'])
+def test_cc9_14_does_nothing_off_the_play_view(snapshot, snap):
+    """On the Edit view the Upper Knob's press would act on the selected block, in Global Settings on the page: CC 9 = 14 puts
+    nothing there, so no block toggles, nothing goes to the DSP and the screen stays."""
+    s = on(snapshot(snap))
+    view, before, sent = s.u8(CURRENT_VIEW), snapemu.screen(s), len(s.sent)
+    assert midi_in(s, 0, 9, LIST_CC) == []
+    assert s.u8(CURRENT_VIEW) == view and changed(before, snapemu.screen(s)) is None and len(s.sent) == sent
 
 
 def test_cc41_steps_global_settings_sections(snapshot):

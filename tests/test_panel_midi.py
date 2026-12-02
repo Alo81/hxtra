@@ -15,6 +15,7 @@ PANEL_ID = IDS['mixer_page.panel_midi']
 PM_MOD = 0x28ea0000                         # panel_midi.s, next to the usb_monitor.s module at MOD
 GLOBAL_CC, KEY_PUT, KEY_ROOM = 0x28d9b120, 0x28db88fc, 0x28db9a58
 REQUEST_VIEW, REQUEST_PANEL, CURRENT_VIEW = 0x28d96320, 0x28d9638c, 0x28128260
+PLAY_VIEW, EDIT_VIEW, GLOBAL_VIEW = 0, 1, 3     # the firmware's view IDs (docs/research/m4/home-screen.md): Play, Edit, Global Settings
 RING, RING_SIZE, QUEUE = 0x28e80000, 0x1000, 0x281f3db0
 _pm = {}
 
@@ -47,7 +48,7 @@ class PanelMonitor(LearnMonitor):
         self.m.stub(KEY_ROOM, lambda m: m.reg('r0', self.room))
         self.m.stub(REQUEST_VIEW, lambda m: self.views.append(('view', m.reg('r0'))))
         self.m.stub(REQUEST_PANEL, lambda m: self.views.append(('panel', m.reg('r0'))))
-        self.current_view = 1
+        self.current_view = PLAY_VIEW
 
     def queued(self):
         """The events in the emulated ring, as the stock walks it: from the read offset, (write total - read total) / 8 of them."""
@@ -176,11 +177,14 @@ def test_upper_and_lower_knob_relative_turns(panel, cc, value, events):
 
 
 def test_preset_list_only_on_the_play_view(panel):
+    """The Upper Knob's press opens the preset list on the Play view (0); on the Edit view (1) the stock press acts on the selected
+    block instead, so there CC 9 = 14 puts nothing (CC 9 = 40 is the plain press)."""
     panel.on = 1
-    panel.current_view = 3            # Global Settings
-    panel.midi(9, 14)
-    assert panel.keys == []
-    panel.current_view = 1            # Play
+    for view in (GLOBAL_VIEW, EDIT_VIEW):
+        panel.current_view = view
+        panel.midi(9, 14)
+        assert panel.keys == []
+    panel.current_view = PLAY_VIEW
     panel.midi(9, 14)
     assert panel.keys == click(3)
 

@@ -89,7 +89,10 @@ FS4/FS5), 43–45 (no knobs 6–8).
 
 **More answers (2026-12-01, later):**
 10. The Panel MIDI On/Off setting goes on the Mixer section's second page, beside "MIDI Learn: Forget".
-11. CC 9 = 0 goes to the Play view (as the Stadium's Home), whatever view is showing; VIEW itself is value 35.
+11. CC 9 = 0 goes to the Play view (as the Stadium's Home), whatever view is showing; VIEW itself is value 35. The Play view is
+    firmware view 0 (gPlayViewID: the big preset name over the footswitch strips, where PAGE steps the footswitch mode); view 1
+    is Edit (the signal flow). CC 9 = 14 Preset List acts on the Play view only: there the Upper Knob's press opens the list
+    (view 8, snapshot emulator), on the Edit view it acts on the selected block (controls.md).
 12. CC 9 values from 35: 35 VIEW, 36 ACTION, 37–39 Knob 1–3 press, 40 Upper Knob press, 41 Lower Knob press, 42–46 hold
     FS1–FS5 (each does what its FS1–FS5 Hold setting picks, as a foot's hold), 47–51 press the virtual footswitches FS6–FS10
     (each runs its FS6–FS10 Function). Nothing existing moves: FS6–FS10 keep MIDI CC 20–24 and the Hold settings their values.

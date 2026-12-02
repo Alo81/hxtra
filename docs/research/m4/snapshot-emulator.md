@@ -90,7 +90,7 @@ against models of the stock functions it calls. This emulator runs the stock fun
   | `0x28dacf6c` | the receiver's MIDI Thru send (port, msg), which waits on a stream no task empties (Thru is On in the snapshots); `midi_in` stubs it to return 0 |
 
 - **No stubs were needed** for the Panel MIDI paths below: the event post `0x28db8830`, Global Settings' turn handler and the
-  setter `0x28e20158`, the Play view's PAGE▶, the page paint, the UI requests `0x28d93db4`, and the screen.
+  setter `0x28e20158`, the Edit view's PAGE▶, the page paint, the UI requests `0x28d93db4`, and the screen.
 - **The deferred repaints** [verified offline, 2026-12-01]: a block parameter's knob value, a view's refresh and other UI
   changes are posted on the UI message bus `0x2845e954` (`snapemu.BUS`): the post `0x28e1e884` appends a node {next, prev, -,
   payload} to the list at `BUS + 0x24` and wakes the bus's own task (made by `0x28e1e7a8`), which no one runs here.
@@ -117,7 +117,7 @@ against models of the stock functions it calls. This emulator runs the stock fun
   `rgb(fb)` returns 240 × 320 × 3 numpy rows, the same as `hx_mirror.rgb`.
 - **Verified against the unit, pixel for pixel**:
   - forget2_mixer2's three screens of the Forget dialog round trip;
-  - PAGE▶ on the Play view on home_preset78 (below the title row: the unit then showed the edited marker of a preset restore)
+  - PAGE▶ on the Edit view on home_preset78 (below the title row: the unit then showed the edited marker of a preset restore)
     and on home_loop_gate_comp (whole screen).
 
 ## The snapshots (local, 2026-12-01)
@@ -125,8 +125,8 @@ against models of the stock functions it calls. This emulator runs the stock fun
 | Name | State | Build |
 | --- | --- | --- |
 | `forget2_mixer2` | Global Settings > Mixer page 2 (MIDI Learn: Forget), after `@mixer2` | spike-forget2 (28389ce + HX_MEM_READ), 16 MB SDRAM |
-| `home_preset78` | the Play view after a RAM boot, preset 78 (27A, an empty preset: the Input block selected) | mem-read-spike 4c00fdb+ (`snapshot_image` DEFAULT_FLAGS) |
-| `home_loop_gate_comp` | the Play view with `testpresets.py loop_gate_comp` (FX Loop, Noise Gate, compressor) in preset 78's edit buffer (not saved; restored afterwards) | the same |
+| `home_preset78` | the Edit view (firmware view 1: the signal flow) after a RAM boot, preset 78 (27A, an empty preset: the Input block selected) | mem-read-spike 4c00fdb+ (`snapshot_image` DEFAULT_FLAGS) |
+| `home_loop_gate_comp` | the Edit view with `testpresets.py loop_gate_comp` (FX Loop, Noise Gate, compressor) in preset 78's edit buffer (not saved; restored afterwards) | the same |
 | `gs_midi_tempo` | Global Settings > MIDI/Tempo page 1 (MIDI Base Channel, MIDI Thru, Rx MIDI Clock), `@gs; turn knob4 4` | the same |
 
 ## Capturing
@@ -183,7 +183,7 @@ def test_page_right_steps_the_knob_page(snapshot):        # tests/test_snapshot_
 - `tests/test_snapshot_forget.py`: HXtra_forget_2 and HXtra_glearn_1 on the code the unit ran, with the unit's screens; today's
   code on the same state.
 - `tests/test_snapshot_panel.py`:
-  - PAGE▶ on the Play view (both home snapshots, against the unit's shots `unit_page_right.png`);
+  - PAGE▶ on the Edit view (both home snapshots, against the unit's shots `unit_page_right.png`);
   - Knob 4 to Displays;
   - Knob 1 sets the MIDI Base Channel: setting 9, four counts a step through the count `0x2823b920`, value 0-based at
     `0x2845eea8 + 0x28 * id`.

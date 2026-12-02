@@ -3,9 +3,9 @@
 ## Now (keep this block current and the file under ~150 lines: the flow hook shows the first 150)
 
 **Current state**
-- Branch `ddr2-bench` in `F:/repos/hxtra-work/pagewt`: Panel MIDI pushed (2498f42); the Save guards are next.
+- Branch `ddr2-bench` in `F:/repos/hxtra-work/pagewt`: Panel MIDI pushed (2498f42); the Save guards (fc9d9e4, 48cbe26) and status commits local, not pushed.
 - Worktrees: `pagewt` (work), `pagebuild` (detached, image builds), `spikewt`/`spikebuild` (mem-read spike, merged; can go).
-- No agents or background jobs running. The unit runs the RAM test image `HXtra_panel_midi_3.hxf` (md5 c9388375..., e0496bf), Panel MIDI Off, preset 27A loaded, on Global Settings Mixer, Main L.
+- No agents or background jobs running. The unit runs the RAM test image `HXtra_panel_midi_4.hxf` (md5 2e70a227..., fc9d9e4), Panel MIDI Off, preset 27A, Edit view.
 - Mixer-page deadlock (Main L -> page 2 froze the unit until the watchdog): fixed in 0eef699 and 4a12e3b on `ddr2-bench` only; the pushed `io-mixer-page` branch still has it.
 
 **Work order**

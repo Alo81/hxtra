@@ -1,5 +1,7 @@
 """Panel MIDI (src/m4/panel_midi.s, called first by um_midi in src/m4/usb_monitor.s): the CCs that go through the stock functions,
 in unicorn. The stock GLOBAL_CC, KEY_PUT, KEY_ROOM, REQUEST_VIEW and REQUEST_PANEL are stubs that record their calls."""
+import struct
+
 import pytest
 
 import features
@@ -115,3 +117,59 @@ def test_ccs_outside_the_map_go_on_with_panel_midi_on(panel):
 def test_the_build_names_panel_midi_with_learn_only():
     assert '.equ PANEL, 1\n.equ PM_CC, 0x28e60041\n' in um.io_mix_inc(True, STORE, VIRT, 0x28e60040)
     assert '.equ PANEL, 0\n' in um.io_mix_inc(True, STORE, VIRT) and '.equ PANEL, 0\n' in um.io_mix_inc(True, None, None, 0x40)
+
+
+def ev(cls, code, value):
+    return bytes([cls, code, 0, 0]) + struct.pack('<i', value)
+
+
+def click(code):
+    return [ev(1, code, 1), ev(1, code, 2)]
+
+
+@pytest.mark.parametrize('value, events', [
+    (5, click(7)), (6, click(8)), (35, click(5)), (36, click(6)),
+    (37, click(0)), (38, click(1)), (39, click(2)), (40, click(3)), (41, click(4)),
+    (3, [ev(1, 5, 1), ev(1, 6, 1), ev(1, 5, 2), ev(1, 6, 2)]),
+    *[(42 + n, [ev(1, 12 + n, 1), ev(1, 12 + n, 5), ev(1, 12 + n, 2)]) for n in range(5)],
+    *[(47 + n, [ev(1, 32 + n, 1)]) for n in range(5)]])
+def test_cc9_key_events(panel, value, events):
+    panel.on = 1
+    panel.midi(9, value)
+    assert panel.keys == events
+
+
+@pytest.mark.parametrize('cc, value, events', [(41, 65, [ev(2, 3, 1)]), (41, 127, [ev(2, 3, 63)]), (41, 63, [ev(2, 3, -1)]),
+                                               (41, 0, [ev(2, 3, -64)]), (42, 70, [ev(2, 4, 6)]), (41, 64, []), (42, 64, [])])
+def test_upper_and_lower_knob_relative_turns(panel, cc, value, events):
+    panel.on = 1
+    panel.midi(cc, value)
+    assert panel.keys == events
+    assert panel.m.calls(CONTROLLERS_CC) == [], 'taken, even at 64'
+
+
+def test_preset_list_only_on_the_play_view(panel):
+    panel.on = 1
+    panel.current_view = 3            # Global Settings
+    panel.midi(9, 14)
+    assert panel.keys == []
+    panel.current_view = 1            # Play
+    panel.midi(9, 14)
+    assert panel.keys == click(3)
+
+
+def test_a_full_queue_drops_the_group_and_never_puts(panel):
+    panel.on = 1
+    panel.room = 64 + 8 * 3 - 1        # one byte short of a hold's three events
+    panel.midi(9, 42)
+    assert panel.keys == []
+    panel.room = 64 + 8 * 3
+    panel.midi(9, 42)
+    assert len(panel.keys) == 3
+
+
+def test_a_click_puts_press_and_release_together_or_nothing(panel):
+    panel.on = 1
+    panel.room = 64 + 8                # room for one event, not two
+    panel.midi(9, 35)
+    assert panel.keys == [], 'never a press without its release'

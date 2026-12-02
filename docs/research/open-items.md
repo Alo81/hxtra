@@ -7,11 +7,13 @@
 - Worktrees: `pagewt` (work), `pagebuild` (detached, image builds), `spikewt`/`spikebuild` (mem-read spike, merged; can go).
 - Built and pushed today: the snapshot emulator and its `snapshot` fixture ([m4/snapshot-emulator.md](m4/snapshot-emulator.md)),
   `tools/unit/scenario.py` and `capture.py`, faster tests (HX_ZLEVEL=0, the heavy marker, `pytest -n auto`).
-- No agents or background jobs running. The unit runs the RAM test image `HXtra_panel_midi_1.hxf` (md5 3c85d400...), Panel MIDI Off, preset 27A loaded.
+- No agents or background jobs running. The unit runs the RAM test image `HXtra_panel_midi_3.hxf` (md5 c9388375..., e0496bf), Panel MIDI Off, preset 27A loaded, on Global Settings Mixer, Main L.
+- Mixer-page deadlock (Main L -> page 2 froze the unit until the watchdog): fixed in 0eef699 and 4a12e3b on `ddr2-bench` only; the pushed `io-mixer-page` branch still has it.
 
 **Work order**
-1. Panel MIDI: built and checked on the unit (`HXtra_panel_midi_1`, run `panel_midi_1`; [features/panel-midi.md](features/panel-midi.md),
-   On the unit). Not checked: CC 9 = 42-51, 12/13, 34, 36, knob presses. Next: the user's review, then push.
+1. Panel MIDI: built, final review done and its fixes made (CC 9 = 3 refused on the Save screen, where stock would quick-save; the Mixer
+   lock fix rechecked on `HXtra_panel_midi_3`, run `panel_midi_3`; [features/panel-midi.md](features/panel-midi.md)). Not checked on the unit:
+   CC 9 = 42-51, 12/13, 34, 36, knob presses. Next: the user's review, then push.
 2. Stereo mode for both mixers with the Stadium-style mixer map
    ([../superpowers/specs/2026-12-01-stereo-mixer-design.md](../superpowers/specs/2026-12-01-stereo-mixer-design.md), approved):
    its plan (superpowers:writing-plans) next.

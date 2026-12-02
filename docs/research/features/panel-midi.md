@@ -187,6 +187,31 @@ set, not set up); CC 9 = 12/13 (preset change), 34 (Tuner), 36 (ACTION), 37-41 (
 and CC 42; CC 9 = 5/6 on a block with pages; a flood of CC 41; Panel MIDI On with Controller Assign rigs. Gate was toggled in
 27A's edit buffer and put back (the screen shows the preset's modified mark); preset 78 was never loaded.
 
+## Found after the unit check (final review, 2026-12-01)
+
+- **Mixer-page deadlock, fixed (0eef699, 4a12e3b on `ddr2-bench`).** On `panel_midi_1` PAGE< from Main L to page 2 froze the
+  screen and the watchdog reset the unit to stock: the stock page's frame clear ran under the widget lock, the reverse of the UI
+  loop's paint-lock then widget-lock order. The restore now runs after the handler (`mp_done`). The pushed `io-mixer-page`
+  branch still has the deadlock: the fix is only on `ddr2-bench`. Details: `.superpowers/sdd/2026-12-01-panel-midi/debug-stock-fallback.md`,
+  `tests/test_snapshot_mixer_lock.py`.
+- **CC 9 = 3 on the Save screen would save, so it does nothing there.** The stock key listener `0x28d95b94` takes the VIEW +
+  ACTION chord on view 4 (Save Preset) as the quick save (`0x28df0470` with the preset's name) [verified offline: decompile; in the
+  snapshot emulator before the guard]. `pm_save` takes CC 9 = 3 and puts nothing while `CURRENT_VIEW` is 4. In every other
+  view the chord only opens the Save screen (the listener's other chord paths, ACTION with PAGE keys, are not ours); no other
+  view makes the chord do more. Tests: `test_cc9_3_does_nothing_on_the_save_screen`,
+  `test_cc9_3_opens_the_save_screen_and_a_second_one_does_not_save`.
+- **On the unit with the fixed code** [verified on unit, 2026-12-01]: image `HXtra_panel_midi_3.hxf` (built from e0496bf, md5
+  `c9388375b5a6d026e42ec1a7d27f6a67`), run `panel_midi_3` (`study/panel_midi_3.txt`, 22 shots): Main L drawn, PAGE< to page 2
+  (stock page whole, no freeze), PAGE> / PAGE< round trips, VIEW out of a drawn page (the Edit view), CC 38 = 0 / 127 (Gate Off /
+  On), CC 9 = 35 / 0 / 14 and back, CC 37 = 1 then 0, CC 9 = 3 once (the Save screen), CC 9 = 35 out of it, Panel MIDI Off again.
+  No freeze, USB answered throughout. Not sent on the unit (by ruling): a second CC 9 = 3, 39 or any Knob 3 press on the Save
+  screen; the snapshot test covers the guard. On a drawn page the Upper Knob sets the page's output level (it does not change the
+  section: `mp_turn` takes it); after a +1 the first -1 click did not lower the level (a lost count, not investigated).
+- **For controller setups:** send each action once. CC 9 = 0 means the Play view, so a momentary button that sends 3 on press and 0
+  on release opens Save and jumps back to Play.
+- **Warning:** CC 9 = 39 (Knob 3 press) on the Save screen saves, as the physical press of the Save button does. Kept by design;
+  do not send it there.
+
 ## Not verified
 
 - Whether Stadium CC 38–45 and Helix CC 75–80 are absolute: the manuals say only "0–127".

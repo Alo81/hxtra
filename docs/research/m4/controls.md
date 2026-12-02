@@ -46,7 +46,7 @@ From a script: `Input(ctl).press('view+action')`, or `u.press('view+action')` in
 | VIEW | back to Home from the Menu, Global Settings and the tuner; on Home it toggles Play view and Edit view | [verified on unit] |
 | VIEW | closes an action panel, cancels the model list | [hypothesis] |
 | **VIEW + ACTION** together | opens the **Save Preset** screen (below) | by hand [verified on unit, 2026-11-16]; over USB [hypothesis] |
-| **VIEW + ACTION** together, twice | **quick save**: the edits saved over the current preset, same name and place | [hypothesis] |
+| **VIEW + ACTION** together, twice | **quick save**: the edits saved over the current preset, same name and place | [verified offline: listener 0x28d95b94 on view 4 calls 0x28df0470; in the emulator] |
 | **PAGE◀ + PAGE▶** together | opens the **Menu** (below) | [verified on unit] |
 | **ACTION + PAGE▶** together | opens the tuner | [hypothesis] |
 | **Upper + Lower Knob** (`knob4` + `knob5`) together | **All Bypass**: "Analog [or DSP] bypass! Press any switch."; any footswitch press ends it | [hypothesis] |

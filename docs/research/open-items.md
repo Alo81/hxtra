@@ -3,15 +3,14 @@
 ## Now (keep this block current and the file under ~150 lines: the flow hook shows the first 150)
 
 **Current state**
-- Branch `ddr2-bench` in `F:/repos/hxtra-work/pagewt`: Panel MIDI pushed (2498f42); the Save guards (fc9d9e4, 48cbe26) and status commits local, not pushed.
+- Branch `ddr2-bench` in `F:/repos/hxtra-work/pagewt`: Panel MIDI with its Save guards (3 s repeat lockout, CC 9 = 39 off on the Save screen) pushed.
 - Worktrees: `pagewt` (work), `pagebuild` (detached, image builds), `spikewt`/`spikebuild` (mem-read spike, merged; can go).
-- No agents or background jobs running. The unit runs the RAM test image `HXtra_panel_midi_4.hxf` (md5 2e70a227..., fc9d9e4), Panel MIDI Off, preset 27A, Edit view.
+- No agents or background jobs running. The unit runs the RAM test image `HXtra_panel_midi_5.hxf` (md5 bf92771f..., 5ee72c6), Panel MIDI Off, preset 27A, Play view.
 - Mixer-page deadlock (Main L -> page 2 froze the unit until the watchdog): fixed in 0eef699 and 4a12e3b on `ddr2-bench` only; the pushed `io-mixer-page` branch still has it.
 
 **Work order**
-1. Panel MIDI: built, final review done and its fixes made (CC 9 = 3 refused on the Save screen, where stock would quick-save; the Mixer
-   lock fix rechecked on `HXtra_panel_midi_3`, run `panel_midi_3`; [features/panel-midi.md](features/panel-midi.md)). Not checked on the unit:
-   CC 9 = 42-51, 12/13, 34, 36, knob presses. Next: the user's review, then push.
+1. Panel MIDI: done and pushed ([features/panel-midi.md](features/panel-midi.md)); unit run `panel_midi_5`: CC 9 = 3 opens Save, a repeat
+   ~2 s later is ignored, one ~6 s later opens it again. Not checked on the unit: CC 9 = 42-51, 12/13, 34, 36, the knob presses.
 2. Stereo mode for both mixers with the Stadium-style mixer map
    ([../superpowers/specs/2026-12-01-stereo-mixer-design.md](../superpowers/specs/2026-12-01-stereo-mixer-design.md), approved):
    its plan (superpowers:writing-plans) next.

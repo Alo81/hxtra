@@ -3,10 +3,8 @@
 ## Now (keep this block current and the file under ~150 lines: the flow hook shows the first 150)
 
 **Current state**
-- Branch `ddr2-bench` in `F:/repos/hxtra-work/pagewt`, pushed; the stereo-mixer design is committed and approved.
+- Branch `ddr2-bench` in `F:/repos/hxtra-work/pagewt`: Panel MIDI commits (4aec00f..) local, not pushed.
 - Worktrees: `pagewt` (work), `pagebuild` (detached, image builds), `spikewt`/`spikebuild` (mem-read spike, merged; can go).
-- Built and pushed today: the snapshot emulator and its `snapshot` fixture ([m4/snapshot-emulator.md](m4/snapshot-emulator.md)),
-  `tools/unit/scenario.py` and `capture.py`, faster tests (HX_ZLEVEL=0, the heavy marker, `pytest -n auto`).
 - No agents or background jobs running. The unit runs the RAM test image `HXtra_panel_midi_3.hxf` (md5 c9388375..., e0496bf), Panel MIDI Off, preset 27A loaded, on Global Settings Mixer, Main L.
 - Mixer-page deadlock (Main L -> page 2 froze the unit until the watchdog): fixed in 0eef699 and 4a12e3b on `ddr2-bench` only; the pushed `io-mixer-page` branch still has it.
 
@@ -20,7 +18,10 @@
 3. The on-screen message when MIDI Learn learns or forgets.
 
 **Waiting on the user**
-1. An HX Edit backup with a non-empty file 7 (Issue #2 below).
+1. Panel MIDI: two CC 9 = 3 sent before the Save screen shows can still quick-save (the guard reads the view; recommended: ignore
+   CC 9 = 3 for ~1 s after one); CC 9 = 39 on the Save screen saves like Knob 3 (keep or guard); then push `ddr2-bench`.
+2. An HX Edit backup with a non-empty file 7 (Issue #2 below).
+3. Open: on the Mixer page the first Upper Knob -1 after a +1 was lost once (run `panel_midi_3`; `mp_turn`/`mp_step`?).
 
 **Recent decisions (2026-12-01)**
 - Mixers: Off / Mono / Stereo switches, separate for Output and Input; each mode keeps its own settings; per-source balance (no

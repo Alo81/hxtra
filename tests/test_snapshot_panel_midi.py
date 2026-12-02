@@ -223,3 +223,38 @@ def test_cc9_3_opens_the_save_screen_and_a_second_one_does_not_save(snapshot):
     assert midi_in(s, 0, 9, 3) == []
     assert s.u8(CURRENT_VIEW) == SAVE_VIEW_ID and s.calls(PRESET_SAVE) == [], 'no save'
     assert (snapemu.screen(s) == shown).all()
+
+
+def test_two_cc9_3_before_the_ui_runs_never_save(snapshot):
+    """The race the view guard alone misses: both CCs arrive while the view is still the Edit view, so both chords are queued; the
+    first opens view 4 as the UI drains the queue and the second chord, delivered after that, would be the quick save. The
+    repeat lockout keeps the second out of the queue; the Save screen opens and 0x28df0470 is never called."""
+    s = on(snapshot('home_preset78'))
+    s.stub(PRESET_SAVE)
+    s.stub(snapemu.MIDI_OUT, lambda m: m.reg('r0', 0))
+    s.u32(snapemu.TICK_COUNT, 1000)            # the stock tick: stands still here, as no timer runs
+    msg = bytearray(0x10)
+    msg[0], msg[4], msg[0xc], msg[0xd], msg[0xe] = 1, 3, 0, 9, 3
+    posted = []
+    for _ in range(2):                         # each CC, its keys drained and posted; the UI's requests not run yet
+        s.call(snapemu.RECEIVE0, 0, s.scratch(bytes(msg)), steps=snapemu.BIG_STEPS)
+        posted += snapemu.drain_keys(s)
+    assert s.u8(CURRENT_VIEW) == EDIT_VIEW, 'the view has not changed yet: the view guard sees the Edit view twice'
+    assert posted == [(1, 5, 1), (1, 6, 1), (1, 5, 2), (1, 6, 2)], 'one chord queued, not two'
+    snapemu.settle(s)
+    assert s.u8(CURRENT_VIEW) == SAVE_VIEW_ID and s.calls(PRESET_SAVE) == [], 'the Save screen, nothing saved'
+
+
+def test_a_second_visit_to_the_save_screen_after_the_lockout_opens_it_again(snapshot):
+    s = on(snapshot('home_preset78'))
+    s.stub(PRESET_SAVE)
+    s.u32(snapemu.TICK_COUNT, 1000)
+    midi_in(s, 0, 9, 3)
+    assert s.u8(CURRENT_VIEW) == SAVE_VIEW_ID
+    midi_in(s, 0, 9, VIEW_CC)
+    assert s.u8(CURRENT_VIEW) != SAVE_VIEW_ID
+    midi_in(s, 0, 9, 3)
+    assert s.u8(CURRENT_VIEW) != SAVE_VIEW_ID, 'inside the window: ignored'
+    s.u32(snapemu.TICK_COUNT, 1000 + 100_000)
+    midi_in(s, 0, 9, 3)
+    assert s.u8(CURRENT_VIEW) == SAVE_VIEW_ID and s.calls(PRESET_SAVE) == []

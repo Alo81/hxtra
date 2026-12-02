@@ -17,6 +17,8 @@ GLOBAL_CC, KEY_PUT, KEY_ROOM = 0x28d9b120, 0x28db88fc, 0x28db9a58
 REQUEST_VIEW, REQUEST_PANEL, CURRENT_VIEW = 0x28d96320, 0x28d9638c, 0x28128260
 PLAY_VIEW, EDIT_VIEW, GLOBAL_VIEW = 0, 1, 3     # the firmware's view IDs (docs/research/m4/home-screen.md): Play, Edit, Global Settings
 RING, RING_SIZE, QUEUE = 0x28e80000, 0x1000, 0x281f3db0
+TICK = 0x28dadb9c                           # the stock tick count, 10 us a tick (docs/research/features/panel-midi.md)
+WINDOW = 100_000                            # ticks: the CC 9 = 3 repeat lockout, 1 s
 _pm = {}
 
 
@@ -44,6 +46,8 @@ class PanelMonitor(LearnMonitor):
         self.m.stub(GLOBAL_CC, lambda m: self.globals.append((m.reg('r0'), m.reg('r1'))))
         for off, v in ((0, RING), (4, RING_SIZE), (8, 0), (0xc, 0), (0x10, 0), (0x14, 0), (0x18, 0), (0x1c, 0)):
             self.m.u32(QUEUE + off, v)          # the key queue's struct: base, size, read and write offsets, then the totals
+        self.tick = 1000
+        self.m.stub(TICK, lambda m: m.reg('r0', self.tick))
         self.m.stub(KEY_PUT, self.key_put)
         self.m.stub(KEY_ROOM, lambda m: m.reg('r0', self.room))
         self.m.stub(REQUEST_VIEW, lambda m: self.views.append(('view', m.reg('r0'))))
@@ -292,3 +296,88 @@ def test_cc9_3_does_nothing_on_the_save_screen(panel):
     panel.current_view = EDIT_VIEW
     panel.midi(9, 3)
     assert len(panel.keys) == 4
+
+
+CHORD = [ev(1, 5, 1), ev(1, 6, 1), ev(1, 5, 2), ev(1, 6, 2)]
+
+
+def drain(panel):
+    """The UI drained the queue: what was put stays in panel.keys, the ring is empty again."""
+    panel.m.u32(QUEUE + 0x10, panel.m.u32(QUEUE + 0x1c))
+    panel.m.u32(QUEUE + 8, panel.m.u32(QUEUE + 0xc))
+
+
+def test_a_second_cc9_3_within_the_window_queues_nothing(panel):
+    """The view-4 guard reads the view when the CC arrives, but the stock listener checks it when the chord is delivered: two CCs
+    before the UI switched would still quick-save. The second is ignored for about 1 s on the stock tick."""
+    panel.on = 1
+    panel.current_view = EDIT_VIEW
+    panel.midi(9, 3)
+    assert panel.keys == CHORD
+    drain(panel)
+    for dt in (1, 50_000, WINDOW - 1):
+        panel.tick = 1000 + dt
+        panel.midi(9, 3)
+        assert panel.keys == CHORD, f'ignored {dt} ticks after the first'
+
+
+def test_a_cc9_3_after_the_window_queues_the_chord_again(panel):
+    panel.on = 1
+    panel.current_view = EDIT_VIEW
+    panel.midi(9, 3)
+    drain(panel)
+    panel.tick = 1000 + WINDOW
+    panel.midi(9, 3)
+    assert panel.keys == CHORD * 2
+    drain(panel)
+    panel.tick += 10                             # the window restarts at the second send
+    panel.midi(9, 3)
+    assert panel.keys == CHORD * 2
+
+
+def test_the_cc9_3_lockout_survives_the_tick_wrapping(panel):
+    panel.on = 1
+    panel.current_view = EDIT_VIEW
+    panel.tick = 0xffffff00
+    panel.midi(9, 3)
+    drain(panel)
+    panel.tick = 0x1000                          # wrapped, 0x1100 ticks later
+    panel.midi(9, 3)
+    assert panel.keys == CHORD
+    panel.tick = (0xffffff00 + WINDOW) & 0xffffffff
+    panel.midi(9, 3)
+    assert panel.keys == CHORD * 2
+
+
+def test_the_first_cc9_3_is_not_held_back_by_an_early_tick(panel):
+    """The unit's tick starts at 0 at boot: a CC 9 = 3 in its first second must still go."""
+    panel.on = 1
+    panel.current_view = EDIT_VIEW
+    panel.tick = 5
+    panel.midi(9, 3)
+    assert panel.keys == CHORD
+
+
+def test_the_lockout_is_only_for_cc9_3(panel):
+    panel.on = 1
+    panel.current_view = EDIT_VIEW
+    panel.midi(9, 3)
+    drain(panel)
+    panel.midi(9, 35)
+    assert panel.keys[-2:] == click(5)
+
+
+def test_cc9_39_does_nothing_on_the_save_screen(panel):
+    """Knob 3's press is the Save screen's Save button (0x28dcaddc, key code 2 at the Save kind): never by MIDI there. Elsewhere
+    it is the plain press, and the other knob presses are untouched on view 4."""
+    panel.on = 1
+    panel.current_view = 4
+    panel.midi(9, 39)
+    assert panel.keys == []
+    for value, code in ((37, 0), (38, 1), (40, 3), (41, 4)):
+        panel.midi(9, value)
+        assert panel.keys[-2:] == click(code)
+    del panel.keys[:]
+    panel.current_view = EDIT_VIEW
+    panel.midi(9, 39)
+    assert panel.keys == click(2)

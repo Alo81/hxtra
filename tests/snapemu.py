@@ -447,6 +447,7 @@ def card(snap, hxf):
 # ---------------------------------------------------------------------------------------------------- MIDI in and the key queue
 
 RECEIVE0 = 0x28d9b934               # MIDI receiver, port 0: (port, msg); checks the Base Channel, then MIDI receive 0x28d9b89c(msg + 4)
+TICK_COUNT = 0x10081008            # the stock tick count (10 us a tick), the word the getter 0x28dadb9c reads and the ROM sleep adds to
 MIDI_OUT = 0x28dacf6c               # (port, msg): the receiver's MIDI Thru send, which waits on a stream no task empties; stubbed (0)
 KEY_QUEUE = 0x281f3db0              # the UI's key queue: [0] base, [4] size, [8] read offset, [0x10] read total, [0x1c] write total
 KEY_COUNT, KEY_READ = 0x28db9a50, 0x28db9a74    # (queue) -> bytes queued; (queue, buf, n) -> n read: the drain 0x28db88a0's own calls

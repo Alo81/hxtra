@@ -21,6 +21,8 @@
 .equ KEY_ROOM, 0x28db9a59           @ (queue) -> its free bytes
 .equ QUEUE, 0x281f3db0
 .equ CURRENT_VIEW, 0x28128260       @ byte: the view shown, 0 Play (big preset name, PAGE steps the footswitch mode), 1 Edit (signal flow)
+.equ TICK_GET, 0x28dadb9d            @ () -> r0 the stock tick count, 10 us a tick (32 bits; the RTOS word 0x10081008): 0x28da3168 compares (ticks * 10) with 500000 us
+.equ REPEAT_TICKS, 100000           @ a CC 9 = 3 is ignored for 1 s after one that queued the chord
 .equ SAVE_VIEW, 4                   @ the Save Preset screen: there stock's key listener 0x28d95b94 takes VIEW + ACTION as the quick save
 .equ PLAY_VIEW, 0                  @ gPlayViewID: the Upper Knob's press opens the preset list there (on Edit it acts on the block)
 .equ SPARE, 64                      @ free bytes a group leaves besides its own events: the stock puts keep going
@@ -35,6 +37,7 @@
 .equ A_PRESET_DOWN, 2
 .equ A_PRESET_UP, 3
 .equ A_TUNER, 4
+.equ A_PRESS3, 7                    @ Knob 3's press, never while the Save screen shows
 .equ A_SAVE, 6                      @ the Save chord, never while the Save screen shows
 .equ A_LIST, 5                     @ Preset List: the Upper Knob's press, only on the Play view
 .equ A_GRP0, 16                     @ from here: an event group (pm_grp) of code - A_GRP0
@@ -169,6 +172,8 @@ pm_nine:                            @ CC 9 by value: the action code in pm_nine_
     beq pm_list
     cmp r0, #A_SAVE
     beq pm_save
+    cmp r0, #A_PRESS3
+    beq pm_press3
     cmp r0, #A_PLAY
     beq pm_play
     cmp r0, #A_PRESET_DOWN
@@ -178,12 +183,37 @@ pm_nine:                            @ CC 9 by value: the action code in pm_nine_
     cmp r0, #A_TUNER
     beq pm_tuner
     b pm_took                       @ A_NONE: taken, nothing to do
-pm_save:                            @ CC 9 = 3: the chord opens the Save screen; on it, it would save the preset
+pm_save:                            @ CC 9 = 3: the chord opens the Save screen; on it, it would save the preset. Stock's key listener
+    ldr r1, =CURRENT_VIEW           @ 0x28d95b94 reads the view when the chord is delivered, not when the CC arrives, so two CCs before
+    ldrb r1, [r1]                   @ the UI has switched would still save: after a send, the next ones wait REPEAT_TICKS
+    cmp r1, #SAVE_VIEW
+    beq pm_took
+    ldr r3, =TICK_GET
+    blx r3
+    mov r4, r0                      @ r4 (the CC) is no longer needed: the tick now
+    adr.w r1, pm_data
+    ldr r2, [r1, #4]
+    cbz r2, 1f                      @ nothing sent yet since boot
+    ldr r2, [r1]
+    subs r2, r4, r2                 @ unsigned: the tick wrapping still gives the elapsed ticks
+    ldr r3, =REPEAT_TICKS
+    cmp r2, r3
+    blo pm_took
+1:  movs r0, #A_GRP0 + 9
+    bl pm_send
+    cmp r0, #0
+    beq pm_took                     @ dropped (queue full or busy): no lockout, the next CC may try again
+    adr.w r1, pm_data
+    str r4, [r1]
+    movs r2, #1
+    str r2, [r1, #4]
+    b pm_took
+pm_press3:                          @ CC 9 = 39: Knob 3's press is the Save screen's Save button (0x28dcaddc)
     ldr r1, =CURRENT_VIEW
     ldrb r1, [r1]
     cmp r1, #SAVE_VIEW
     beq pm_took
-    movs r0, #A_GRP0 + 9
+    movs r0, #A_GRP0 + 2
     b pm_group
 pm_list:                          @ the Upper Knob's press, while the Play view shows
     ldr r1, =CURRENT_VIEW
@@ -191,7 +221,11 @@ pm_list:                          @ the Upper Knob's press, while the Play view 
     cmp r1, #PLAY_VIEW
     bne pm_took
     movs r0, #A_GRP0 + 3
-pm_group:                           @ r0 A_GRP0 + a group: its events from pm_ev, through pm_keys
+pm_group:                           @ r0 A_GRP0 + a group: put through pm_send, taken either way
+    bl pm_send
+    b pm_took
+pm_send:                            @ r0 A_GRP0 + a group: its events from pm_ev, through pm_keys -> r0 1 when put, 0 when dropped
+    push {r4, lr}
     subs r0, #A_GRP0
     adr.w r1, pm_grp
     add.w r1, r1, r0, lsl #1
@@ -204,11 +238,13 @@ pm_group:                           @ r0 A_GRP0 + a group: its events from pm_ev
     mov r1, r5
     bl pm_busy
     cmp r0, #0
-    bne pm_took                @ a key of the group is still queued: the whole group dropped
+    bne 1f                     @ a key of the group is still queued: the whole group dropped
     mov r0, r6
     mov r1, r5
     bl pm_keys
-    b pm_took
+    pop {r4, pc}
+1:  movs r0, #0
+    pop {r4, pc}
 pm_play:                            @ as the Home key: view 0, then its panel 1
     movs r0, #HOME_VIEW
     ldr r3, =REQUEST_VIEW
@@ -233,6 +269,9 @@ pm_tuner:                           @ toggles
 HXTRA_SETTING_GET
 
 .ltorg
+.balign 4
+pm_data:                            @ 0 the tick of the last CC 9 = 3 sent, 4 1 once one was
+    .word 0, 0
 .macro G g
     .byte A_GRP0 + \g
 .endm
@@ -250,9 +289,11 @@ pm_nine_tab:                        @ CC 9's value (0..51) -> its action: an A_ 
     .byte A_TUNER                   @ 34
     G 5                             @ 35, 36 VIEW / ACTION
     G 6
-    .irp k, 0, 1, 2, 3, 4           @ 37..41 the knob presses
-    G \k
-    .endr
+    G 0                             @ 37..41 the knob presses (39 Knob 3: not on the Save screen)
+    G 1
+    .byte A_PRESS3
+    G 3
+    G 4
     .irp k, 10, 11, 12, 13, 14      @ 42..46 hold FS1..5
     G \k
     .endr

@@ -255,6 +255,6 @@ def test_a_second_visit_to_the_save_screen_after_the_lockout_opens_it_again(snap
     assert s.u8(CURRENT_VIEW) != SAVE_VIEW_ID
     midi_in(s, 0, 9, 3)
     assert s.u8(CURRENT_VIEW) != SAVE_VIEW_ID, 'inside the window: ignored'
-    s.u32(snapemu.TICK_COUNT, 1000 + 100_000)
+    s.u32(snapemu.TICK_COUNT, 1000 + 300_000)
     midi_in(s, 0, 9, 3)
     assert s.u8(CURRENT_VIEW) == SAVE_VIEW_ID and s.calls(PRESET_SAVE) == []

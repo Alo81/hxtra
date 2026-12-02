@@ -212,12 +212,12 @@ and CC 42; CC 9 = 5/6 on a block with pages; a flood of CC 41; Panel MIDI On wit
 - **Save guards (two more, after the re-review).** (1) The view guard reads `CURRENT_VIEW` when the CC arrives, but the stock listener
   checks view 4 when the chord is delivered: two CC 9 = 3 sent before the UI has switched would still quick-save (the second chord
   is delivered after the view became 4; `pm_busy` only drops it while the first group is still queued). So after a CC 9 = 3 that
-  queued the chord, further CC 9 = 3 are ignored for 1 s (100000 ticks), the last-sent tick kept in the module's data (`pm_data`),
+  queued the chord, further CC 9 = 3 are ignored for 3 s (300000 ticks; the Save screen shows about 1 s after the CC, so 1 s was marginal), the last-sent tick kept in the module's data (`pm_data`),
   compared unsigned (tick wrap safe); a chord dropped for lack of room starts no lockout. **Tick source** [verified offline,
   Ghidra]: `0x28dadb9c` returns the 32-bit tick count (the word `0x10081008`), 10 us a tick: the ROM sleep `0x10000830` turns
   (us + 9) / 10 into ticks added to that word (a 1000 us LED-task sleep is 100 ticks), `0x28dadba8` returns the 64-bit
   value x 10 (us), and the LED task `0x28da3168` tests `(ticks now - ticks before) * 10 > 499999` and passes `* 10 / 1000` ms to
-  `0x28da2a94`. It wraps after about 11.9 hours; a 1 s window is clear of that. The emulators stub it (the snapshot's word stands still).
+  `0x28da2a94`. It wraps after about 11.9 hours; a 3 s window is clear of that. The emulators stub it (the snapshot's word stands still).
   (2) CC 9 = 39 (Knob 3 press) does nothing while `CURRENT_VIEW` is 4: that press is the Save screen's Save button (the
   Save view's key handler `0x28dcaddc`, key code 2 in its Save kind, calls `0x28df0470`). Other knob presses are unchanged on view 4.
   Other writers of that save (`0x28df0470`): only `0x28dcaddc`, `0x28d95b94` (the chord) and `0x28e1bdb4` (a host message

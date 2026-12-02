@@ -22,7 +22,7 @@
 .equ QUEUE, 0x281f3db0
 .equ CURRENT_VIEW, 0x28128260       @ byte: the view shown, 0 Play (big preset name, PAGE steps the footswitch mode), 1 Edit (signal flow)
 .equ TICK_GET, 0x28dadb9d            @ () -> r0 the stock tick count, 10 us a tick (32 bits; the RTOS word 0x10081008): 0x28da3168 compares (ticks * 10) with 500000 us
-.equ REPEAT_TICKS, 100000           @ a CC 9 = 3 is ignored for 1 s after one that queued the chord
+.equ REPEAT_TICKS, 300000           @ a CC 9 = 3 is ignored for 3 s after one that queued the chord (the Save screen shows ~1 s after the CC)
 .equ SAVE_VIEW, 4                   @ the Save Preset screen: there stock's key listener 0x28d95b94 takes VIEW + ACTION as the quick save
 .equ PLAY_VIEW, 0                  @ gPlayViewID: the Upper Knob's press opens the preset list there (on Edit it acts on the block)
 .equ SPARE, 64                      @ free bytes a group leaves besides its own events: the stock puts keep going

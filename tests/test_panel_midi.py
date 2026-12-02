@@ -18,7 +18,7 @@ REQUEST_VIEW, REQUEST_PANEL, CURRENT_VIEW = 0x28d96320, 0x28d9638c, 0x28128260
 PLAY_VIEW, EDIT_VIEW, GLOBAL_VIEW = 0, 1, 3     # the firmware's view IDs (docs/research/m4/home-screen.md): Play, Edit, Global Settings
 RING, RING_SIZE, QUEUE = 0x28e80000, 0x1000, 0x281f3db0
 TICK = 0x28dadb9c                           # the stock tick count, 10 us a tick (docs/research/features/panel-midi.md)
-WINDOW = 100_000                            # ticks: the CC 9 = 3 repeat lockout, 1 s
+WINDOW = 300_000                            # ticks: the CC 9 = 3 repeat lockout, 3 s
 _pm = {}
 
 
@@ -309,7 +309,7 @@ def drain(panel):
 
 def test_a_second_cc9_3_within_the_window_queues_nothing(panel):
     """The view-4 guard reads the view when the CC arrives, but the stock listener checks it when the chord is delivered: two CCs
-    before the UI switched would still quick-save. The second is ignored for about 1 s on the stock tick."""
+    before the UI switched would still quick-save. The second is ignored for about 3 s on the stock tick."""
     panel.on = 1
     panel.current_view = EDIT_VIEW
     panel.midi(9, 3)

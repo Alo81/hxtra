@@ -75,7 +75,7 @@ against models of the stock functions it calls. This emulator runs the stock fun
   - a return address at `0x2fff8000`.
 - **Calls**: `s.call(fn, r0..r3, steps=)` returns r0. It fails on an `svc` (the RTOS: a task switch or a wait), on an unmapped
   access (with the last blocks run), or on a run that does not return within `steps`.
-- **Stubbed** (`snapemu.LOCKS`, `EMMC`, `STREAM_WRITE`). Each is logged in `s.log`:
+- **Stubbed** (`snapemu.LOCKS`, `EMMC`, `STREAM_WRITE`, `FB_CLEAR`; `MIDI_OUT` by `midi_in`). Each is logged in `s.log`:
 
   | Address | Stub |
   | --- | --- |
@@ -86,18 +86,22 @@ against models of the stock functions it calls. This emulator runs the stock fun
   | `0x28da5354` | the eMMC read; served by `card()` |
   | `0x28da5708` | the eMMC write; returns 0 and changes nothing |
   | `0x28dabd9c` | a stream write (stream, bytes, n): the DSP link's messages, kept in `s.sent`; returns n |
+  | `0x28db8554` | the frame clear: DMA channel 7 fills the next frame buffer (`0x28da140c`, descriptors at `0x281f28cc + 800 ×` the index `[0x281f322c]`, each word from `0x281cf818`) and waits for the done interrupt (the `svc` at `0x100008f8`); the stub runs the chain itself |
+  | `0x28dacf6c` | the receiver's MIDI Thru send (port, msg), which waits on a stream no task empties (Thru is On in the snapshots); `midi_in` stubs it to return 0 |
 
 - **No stubs were needed** for the Panel MIDI paths below: the event post `0x28db8830`, Global Settings' turn handler and the
   setter `0x28e20158`, the Play view's PAGE▶, the page paint, the UI requests `0x28d93db4`, and the screen.
-- **What does not run** (not stubbed yet; found 2026-12-01):
+- **The deferred repaints** [verified offline, 2026-12-01]: a block parameter's knob value, a view's refresh and other UI
+  changes are posted on the UI message bus `0x2845e954` (`snapemu.BUS`): the post `0x28e1e884` appends a node {next, prev, -,
+  payload} to the list at `BUS + 0x24` and wakes the bus's own task (made by `0x28e1e7a8`), which no one runs here.
+  `deliver(s)` does that task's work: each node unlinked, then the delivery `0x28e1e910(BUS[0x10], payload)` (`BUS[0x14]`),
+  which calls every listener in the list at `BUS[0x10] + 8` (the UI's `0x28d95489`, which runs the dispatcher `0x28d94ec8`,
+  and `0x28d97319`) and frees the payload. `settle(s)` alternates `deliver` and `REQUESTS` until neither a message nor a
+  request (the word `0x2812d27c`) is left: a view's entry re-requests the current view once (`0x28d9615c`).
+- **What does not run** (found 2026-12-01):
   - **The repaint after a Global Settings value turn.** The setter stores the value (MIDI Base Channel: verified, the value word
-    moved) and returns. On the unit the page then shows the new value, but nothing in the turn handler or the setter paints, and
-    `REQUESTS` does not either. The repaint comes through something else, probably the change notification `0x28e04ea8` and
-    another task [hypothesis]. A test calls the page paint `0x28dce854(GS)` itself.
-  - **VIEW on the Play view.** The press posts nothing visible. Its release followed by `REQUESTS` stops at an `svc` at
-    `0x100008f8` (a wait or task switch). Opening the Edit view needs another task or a wait stub [not investigated].
-  - **Knob 1 on the Play view** (a block parameter) shows no change: probably the same kind of deferred repaint
-    [not investigated].
+    moved) and returns; `test_snapshot_panel.py` calls the page paint `0x28dce854(GS)` itself. Whether `settle` now shows it
+    was not checked.
   - **Other tasks**: no other task runs. The 100 Hz tick, the DSP link, MIDI, USB and the LED task run only if a test calls
     their functions. An interrupt (`svc`) ends a call with an assertion.
 - **Time**: loading a 32 MB snapshot with the current build's overlay takes about 0.1 to 0.4 s once the build is cached. A
@@ -143,6 +147,14 @@ HX_RAM_TOOL=../ramrun2/tools/hxf_ram.py HX_STOMP_STOCK=../stock.hxf \
 - Presets go into the edit buffer with `tools/hx_ctl.py load-preset`. Back up preset 78's edit buffer with `get-preset -o`
   first, and load the backup again afterwards.
 
+## MIDI in
+
+`midi_in(s, channel, cc, value)` hands a CC to the port-0 receiver `0x28d9b934` as the receiver task does (msg {1, -, -, -, 3,
+..., [0xc] channel 0-based, [0xd] cc, [0xe] value}); the receiver checks the Base Channel and calls MIDI receive, which reaches
+`um_midi` and Panel MIDI. Then `drain_keys(s)` posts every event queued in the UI key queue `0x281f3db0` as the drain task
+`0x28db88a0` does (Count `0x28db9a50`, Read `0x28db9a74`, POST `0x28db8830`), and `settle(s)` runs the UI task's turns. It
+returns the events posted, [(class, code, value)]. `tests/test_snapshot_panel_midi.py` uses it.
+
 ## Writing a test
 
 ```python
@@ -175,5 +187,7 @@ def test_page_right_steps_the_knob_page(snapshot):        # tests/test_snapshot_
   - Knob 4 to Displays;
   - Knob 1 sets the MIDI Base Channel: setting 9, four counts a step through the count `0x2823b920`, value 0-based at
     `0x2845eea8 + 0x28 * id`.
+- `tests/test_snapshot_panel_midi.py`: Panel MIDI's receive path end to end: CC 38 on knob 1, another channel, CC 37's modes,
+  CC 9 = 35 VIEW and 0, CC 41 in Global Settings, CC 9 = 42 FS1's hold, the audit of CC 9 = 47..51 on three views.
 - `tests/test_snapshot_image.py`: the placement record, the build key, the merge on made-up memory. These need no snapshot.
 - `tests/test_mem_read.py::test_no_web_build_or_release_has_it`: HX_MEM_READ is in no web or release build.

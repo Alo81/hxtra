@@ -4,6 +4,7 @@ code on it (docs/research/m4/snapshot-emulator.md).
     s = snapemu.load('home_preset78')         # the snapshot, this checkout's build overlaid, the card served from it
     s.call(s.sym('usb_monitor.s:ml_apply'), ...)   # any function, stock or HXtra's, on a stack of our own -> r0
     rgb = snapemu.screen(s)                   # the screen as the UI loop paints it
+    snapemu.midi_in(s, 0, 38, 64)             # a CC on MIDI channel 1 through the receiver, then the key queue drained and posted
 
 The `snapshot` fixture (tests/conftest.py) is load. A snapshot (tools/unit/capture.py, a RAM run of a build with HX_MEM_READ=1)
 holds Line 6's code and data: it lives outside the repository (HX_SNAPSHOTS, default F:/repos/hxtra-work/snapshots, or
@@ -64,6 +65,10 @@ EMMC_READ = 0x28da5354
 # A stream's write (stream, bytes, n): it waits for room in the stream's queue, which no task empties here (the DSP link's
 # messages: um_changed's send of a level reaches it). Stubbed: the bytes kept in Snap.sent, n returned.
 STREAM_WRITE = 0x28dabd9c
+# The frame clear (): it fills the next frame buffer by DMA channel 7 (0x28da140c, the chain of descriptors at FB_CLEAR_LLI + 800 x
+# the buffer index FB_NEXT, each word from FB_FILL) under a lock and waits for the DMA's done interrupt, which never comes here (a
+# view change in the UI task's requests reaches it: an svc at 0x100008f8). Stubbed: the chain run as the DMA would.
+FB_CLEAR, FB_CLEAR_LLI, FB_NEXT, FB_FILL = 0x28db8554, 0x281f28cc, 0x281f322c, 0x281cf818
 
 SNAPSHOTS = snapshot_image.SNAPSHOTS
 
@@ -115,10 +120,22 @@ class Snap:
             self.stub(fn, lambda m: m.reg('r0', 0))
         self.sent = []              # (stream, bytes) of each stream write (STREAM_WRITE): the messages to the DSP
         self.stub(STREAM_WRITE, self._send)
+        self.stub(FB_CLEAR, self._clear)
 
     def _send(self, m):
         self.sent.append((m.reg('r0'), m.read(m.reg('r1'), m.reg('r2'))))
         m.reg('r0', m.reg('r2'))
+
+    def _clear(self, m):
+        m.u32(FB_FILL, 0)
+        d = FB_CLEAR_LLI + 800 * m.u32(FB_NEXT)
+        for _ in range(64):
+            src, dst, lli, ctl = (m.u32(d + 4 * i) for i in range(4))
+            m.write(dst, m.read(src, 4) * (ctl & 0xfff))        # 32-bit words, the source fixed, the destination stepping
+            if not lli:
+                return
+            d = lli
+        raise AssertionError('the frame clear DMA chain does not end')
 
     def _io(self, uc, access, addr, size, value, data):
         pc = self.reg('pc')
@@ -425,6 +442,77 @@ def card(snap, hxf):
         m.write(buf, b''.join(sector_of(s).ljust(hxf_ram.SECTOR, b'\0') for s in range(sector, sector + count)))
         m.reg('r0', count * hxf_ram.SECTOR)
     snap.stub(EMMC_READ, read)
+
+
+# ---------------------------------------------------------------------------------------------------- MIDI in and the key queue
+
+RECEIVE0 = 0x28d9b934               # MIDI receiver, port 0: (port, msg); checks the Base Channel, then MIDI receive 0x28d9b89c(msg + 4)
+MIDI_OUT = 0x28dacf6c               # (port, msg): the receiver's MIDI Thru send, which waits on a stream no task empties; stubbed (0)
+KEY_QUEUE = 0x281f3db0              # the UI's key queue: [0] base, [4] size, [8] read offset, [0x10] read total, [0x1c] write total
+KEY_COUNT, KEY_READ = 0x28db9a50, 0x28db9a74    # (queue) -> bytes queued; (queue, buf, n) -> n read: the drain 0x28db88a0's own calls
+POST, REQUESTS = 0x28db8830, 0x28d93db4         # the UI event post (every listener of the event's class); the UI task's requests
+EVENT_BUF = STACK_TOP + 0x180       # where drain_keys puts each event (scratch() puts at STACK_TOP + 0x100 by default)
+BIG_STEPS = 20_000_000
+
+
+def drain_keys(snap, limit=64):
+    """Every event in the key queue posted, oldest first, as the drain task 0x28db88a0 does (KEY_COUNT, KEY_READ, then POST; the
+    drain itself waits on its semaphore when the queue is empty, so it is not called) -> [(class, code, value)] posted. A post may
+    queue more; more than limit events fails."""
+    out = []
+    for _ in range(limit):
+        if snap.call(KEY_COUNT, KEY_QUEUE) < 8:
+            return out
+        assert snap.call(KEY_READ, KEY_QUEUE, EVENT_BUF, 8) == 8
+        out.append(struct.unpack('<BBxxi', snap.read(EVENT_BUF, 8)))
+        snap.call(POST, EVENT_BUF, steps=BIG_STEPS)
+    raise AssertionError(f'the key queue still holds events after {limit}: {out[-4:]}')
+
+
+REQUEST_WORD = 0x2812d27c            # the UI task's requests take it and clear it (docs/research/m4/home-screen.md)
+BUS = 0x2845e954                    # the UI message bus: [0x10] its listener list, [0x14] the delivery, [0x24] the queued nodes
+
+
+def deliver(snap, limit=64):
+    """Every message queued on the UI message bus BUS handed to its listeners, oldest first, as the bus's task does (the post
+    0x28e1e884 appends a node {next, prev, -, payload} at BUS + 0x24 and wakes that task, which no one runs here): each node
+    unlinked, then the delivery 0x28e1e910(BUS[0x10], payload), which calls every listener (the UI's dispatcher 0x28d94ec8 through
+    0x28d95489 among them: the deferred repaints, a knob's value, a setting's) and frees the payload -> how many were delivered."""
+    head = BUS + 0x24
+    for k in range(limit):
+        node = snap.u32(head)
+        if node == head:
+            return k
+        nxt, prv = snap.u32(node), snap.u32(node + 4)
+        snap.u32(prv, nxt)
+        snap.u32(nxt + 4, prv)
+        snap.call(snap.u32(BUS + 0x14), snap.u32(BUS + 0x10), snap.u32(node + 0xc), steps=BIG_STEPS)
+    raise AssertionError(f'the message bus still holds messages after {limit}')
+
+
+def settle(snap, rounds=8):
+    """The UI task's turns after an event: the bus's messages delivered, then its requests, until neither a message nor a request
+    is left (a view's entry may ask for one more: 0x28d9615c re-requests the current view)."""
+    for _ in range(rounds):
+        k = deliver(snap)
+        snap.call(REQUESTS, steps=BIG_STEPS)
+        if not k and not snap.u32(REQUEST_WORD) and snap.u32(BUS + 0x24) == BUS + 0x24:
+            return
+    raise AssertionError(f'the UI still posts messages or requests after {rounds} rounds')
+
+
+def midi_in(snap, channel, cc, value):
+    """A Control Change from MIDI port 0 as the receiver task hands it over: msg {1, -, -, -, 3 (a CC), ..., [0xc] the channel
+    0-based, [0xd] cc, [0xe] value} to RECEIVE0 (MIDI Thru's send stubbed), then drain_keys() and settle() -> the events
+    posted."""
+    if MIDI_OUT not in snap.stubs:
+        snap.stub(MIDI_OUT, lambda m: m.reg('r0', 0))
+    msg = bytearray(0x10)
+    msg[0], msg[4], msg[0xc], msg[0xd], msg[0xe] = 1, 3, channel, cc, value
+    snap.call(RECEIVE0, 0, snap.scratch(bytes(msg)), steps=BIG_STEPS)
+    events = drain_keys(snap)
+    settle(snap)
+    return events
 
 
 # -------------------------------------------------------------------------------------------------------------- the screen

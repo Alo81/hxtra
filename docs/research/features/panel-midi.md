@@ -116,8 +116,11 @@ FS4/FS5), 43–45 (no knobs 6–8).
   `0x28d9b120(cc, value)`, or, while learning, to `0x28dc5ce4("This CC# is reserved!", 2000)`.
 - **The stock global-CC switch** `0x28d9b120(cc, value)` is callable from `um_midi` for Panel MIDI (same task, same lock):
   - CC 75..77 (case 0x4b..0x4d): Knobs 1..3, absolute, through the shown page's parameter. CC 38..40 = `0x28d9b120(75 + n, v)`.
-  - CC 71 (0x47): Footswitch Mode, setting 21 (0x15). Values 0..3 set it directly, 4 next, 5 previous. CC 37 = `0x28d9b120(71, v)`
-    if the setting's 0..3 order is Stomp, Scroll, Preset, Snapshot [hypothesis: the order is not checked].
+  - CC 71 (0x47): Footswitch Mode, setting 21 (0x15). Values 0..3 set it directly, 4 next, 5 previous. CC 37 = `0x28d9b120(71, v)`:
+    the setting's order is 0 Stomp, 1 Scroll, 2 Preset, 3 Snapshot [verified offline, 2026-12-01: the stock value is stored as
+    sent (snapshot emulator); the Play view's PAGE handler `0x28dc8618` steps it down / up over 0..3 with a wrap, as the unit
+    steps the four modes; the footswitch handler `0x28dd1978` holds a press back for a two-switch bank step only at 2 and 3
+    (`mode - 2 < 2`), and at 3 its FS1+FS2 sets 2: the bank modes are 2 and 3, Preset then Snapshot]. No CC 37 map is needed.
   - CC 72 (0x48): preset down below 64, up from 64 (CC 9 = 12/13). CC 68 (0x44): tuner toggle (CC 9 = 34). CC 81 (0x51): PAGE
     (CC 9 = 5/6, value as stock). CC 73 (0x49): Play/Edit view `0x28d962d0`.
   - CC 74 (0x4a): `0x28df024c` then `0x28df0430` [hypothesis: the save the 3.15 notes describe]. Testing CC 9 = 3 Save on the

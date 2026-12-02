@@ -120,6 +120,7 @@ var SOURCES = [
   "src/m4/mixer_page.s",
   "src/m4/mixer_meter.s",
   "src/m4/more_snapshots.s",
+  "src/m4/panel_midi.s",
   "src/m4/poly_idle.s",
   "src/m4/watchdog.s",
   "src/m4/hxtra_store.s",

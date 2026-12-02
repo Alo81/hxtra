@@ -36,16 +36,20 @@ DLG_OK_CALL, DLG_DONE = 0x28dcc4f2, 0x28d9625c          # the dialog's OK, after
 
 
 VIRT = 'src/m4/virtual_settings.s'
+PANEL_MODULE = 'src/m4/panel_midi.s'
 
 
-def io_mix_inc(mixer, store, virt=None):
+def io_mix_inc(mixer, store, virt=None, pm_cc=None):
     """io_mix.inc: IO_MIX, and LEARN (MIDI Learn, with the mixer, HXtra's store and the virtual settings engine) with the store's
-    hs_get, hs_put and hs_data and the engine's virt_held and virt_pos."""
+    hs_get, hs_put and hs_data and the engine's virt_held and virt_pos; pm_cc (Panel MIDI's function, src/m4/panel_midi.s) turns on
+    PANEL with MIDI Learn."""
     learn = bool(store and virt)
     s, v = (store, virt) if learn else ({}, {})
+    panel = learn and pm_cc is not None
     return (f'.equ IO_MIX, {int(mixer)}\n.equ LEARN, {int(learn)}\n'
             f".equ HS_GET, {s['hs_get'] | 1 if learn else 0:#x}\n.equ HS_PUT, {s['hs_put'] | 1 if learn else 0:#x}\n"
             f".equ HS_DATA, {s['hs_data'] if learn else 0:#x}\n"
+            f".equ PANEL, {int(panel)}\n.equ PM_CC, {pm_cc | 1 if panel else 0:#x}\n"
             f".equ VIRT_HELD, {v['virt_held'] if learn else 0:#x}\n.equ VIRT_POS, {v['virt_pos'] | 1 if learn else 0:#x}\n")
 
 
@@ -55,7 +59,8 @@ def apply(p):
     store = getattr(p, 'modules', {}).get(hs.MODULE) if mixer else None
     virt = getattr(p, 'modules', {}).get(VIRT) if store else None
     virt = virt if virt and 'virt_forget' in virt.symbols else None     # the engine built for MIDI Learn (patch_menu.add_virtual)
-    m = p.module('src/m4/usb_monitor.s', inc={'io_mix.inc': io_mix_inc(mixer, store, virt)})
+    pmod = p.module(PANEL_MODULE) if store and virt else None     # Panel MIDI comes with MIDI Learn
+    m = p.module('src/m4/usb_monitor.s', inc={'io_mix.inc': io_mix_inc(mixer, store, virt, pmod['pm_cc'] if pmod else None)})
     p.chain_entry(CHANGED, CHANGED_STOCK, after=m['um_changed'])
     p.chain_entry(PAGE, PAGE_STOCK, after=m['um_page'])
     if mixer:                       # the Output Mixer's MIDI CCs (tools/features/output_mixer.py)

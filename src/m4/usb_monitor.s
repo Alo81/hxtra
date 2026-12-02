@@ -337,6 +337,22 @@ um_midi:                            @ owns MIDI receive's call at 0x28d9b91a of 
     push {r0-r6, lr}                @ Mixer's window, or learned (ml_cc), sets its level and sends path A again, as a turn; any other
     mov r4, r2                      @ goes on to the stock
     mov r5, r3
+.if PANEL
+    vmov s0, r5                     @ Panel MIDI first (src/m4/panel_midi.s): the CC with its value round(position * 127)
+    vldr s1, um_127
+    vmul.f32 s0, s0, s1
+    vldr s1, um_half
+    vadd.f32 s0, s0, s1
+    vcvt.u32.f32 s0, s0
+    vmov r1, s0
+    mov r0, r4
+    ldr r3, =PM_CC
+    blx r3
+    cbz r0, 1f
+    add sp, #16                     @ taken
+    pop {r4-r6, pc}
+1:
+.endif
 .if LEARN
     mov r0, r4
     bl ml_cc
@@ -663,6 +679,8 @@ um_steps:
     .float 73.0                     @ LEVEL_MAX
 um_half:
     .float 0.5
+um_127:
+    .float 127.0
 um_cc_first:                        @ by the setting's value: the window's first CC (output_mixer.CC_FIRST)
     .byte 0, 82, 90
 .p2align 2

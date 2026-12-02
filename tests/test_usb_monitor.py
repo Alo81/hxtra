@@ -1039,7 +1039,7 @@ def test_learn_builds_own_the_dialogs_paint_and_ok():
             return Hook()
 
         def module(self, *a, **k):
-            return {n: 0x28e60000 for n in ('um_send', 'um_changed', 'um_page', 'um_midi', 'um_exp', 'ml_forget', 'ml_dlg_paint',
+            return {n: 0x28e60000 for n in ('um_send', 'um_changed', 'um_page', 'um_midi', 'um_exp', 'ml_forget', 'ml_dlg_paint', 'pm_cc',
                                             'ml_dlg_ok')}
 
         def chain_entry(self, *a, **k):

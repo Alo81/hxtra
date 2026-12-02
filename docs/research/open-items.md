@@ -7,13 +7,11 @@
 - Worktrees: `pagewt` (work), `pagebuild` (detached, image builds), `spikewt`/`spikebuild` (mem-read spike, merged; can go).
 - Built and pushed today: the snapshot emulator and its `snapshot` fixture ([m4/snapshot-emulator.md](m4/snapshot-emulator.md)),
   `tools/unit/scenario.py` and `capture.py`, faster tests (HX_ZLEVEL=0, the heavy marker, `pytest -n auto`).
-- No agents or background jobs running. The unit runs a RAM test image (the fixture's build,
-  `snapshots/.cache/build-e349f8e1.../image.hxf`), preset 78's edit buffer restored.
+- No agents or background jobs running. The unit runs the RAM test image `HXtra_panel_midi_1.hxf` (md5 3c85d400...), Panel MIDI Off, preset 27A loaded.
 
 **Work order**
-1. Panel MIDI ([features/panel-midi.md](features/panel-midi.md), Build plan), tested on the snapshot fixture. Found offline:
-   the receivers check the Base Channel (`GET_VALUE(9)` at `0x28d9ba3e`/`0x28d9bc02`) before MIDI receive, and the stock
-   global-CC switch `0x28d9b120(cc, v)` covers knobs, MODE, preset up/down, tuner, PAGE (see the note's Firmware findings).
+1. Panel MIDI: built and checked on the unit (`HXtra_panel_midi_1`, run `panel_midi_1`; [features/panel-midi.md](features/panel-midi.md),
+   On the unit). Not checked: CC 9 = 42-51, 12/13, 34, 36, knob presses. Next: the user's review, then push.
 2. Stereo mode for both mixers with the Stadium-style mixer map
    ([../superpowers/specs/2026-12-01-stereo-mixer-design.md](../superpowers/specs/2026-12-01-stereo-mixer-design.md), approved):
    its plan (superpowers:writing-plans) next.

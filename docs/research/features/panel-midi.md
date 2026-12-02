@@ -1,8 +1,8 @@
 # Panel MIDI: MIDI driving the unit's physical controls (fork issue #2), a proposal
 
-Status: **designed with the user, nothing built yet.** The user's direction (2026-12-01): take the Helix Stadium's MIDI map as the model and
+Status: **built (2026-12-01), tested on the emulators and on the unit (see Tests and On the unit below).** The user's direction (2026-12-01): take the Helix Stadium's MIDI map as the model and
 match it where the HX Stomp can. The CC tables below come from Line 6's manuals and release notes, read on 2026-12-01 (links
-per row group); they are documentation, not checked on a unit.
+per row group); the tables are documentation; what ran on the unit is under "On the unit".
 
 ## What the HX Stomp already takes (stock 3.80, Global MIDI channel)
 
@@ -120,7 +120,7 @@ FS4/FS5), 43–45 (no knobs 6–8).
 - **The stock global-CC switch** `0x28d9b120(cc, value)` is callable from `um_midi` for Panel MIDI (same task, same lock):
   - CC 75..77 (case 0x4b..0x4d): Knobs 1..3, absolute, through the shown page's parameter. CC 38..40 = `0x28d9b120(75 + n, v)`.
   - CC 71 (0x47): Footswitch Mode, setting 21 (0x15). Values 0..3 set it directly, 4 next, 5 previous. CC 37 = `0x28d9b120(71, v)`:
-    the setting's order is 0 Stomp, 1 Scroll, 2 Preset, 3 Snapshot [verified offline, 2026-12-01: the stock value is stored as
+    the setting's order is 0 Stomp, 1 Scroll, 2 Preset, 3 Snapshot [verified on unit, run `panel_midi_1`, see On the unit; offline, 2026-12-01: the stock value is stored as
     sent (snapshot emulator); the Play view's PAGE handler `0x28dc8618` steps it down / up over 0..3 with a wrap, as the unit
     steps the four modes; the footswitch handler `0x28dd1978` holds a press back for a two-switch bank step only at 2 and 3
     (`mode - 2 < 2`), and at 3 its FS1+FS2 sets 2: the bank modes are 2 and 3, Preset then Snapshot]. No CC 37 map is needed.
@@ -130,7 +130,7 @@ FS4/FS5), 43–45 (no knobs 6–8).
     unit writes to the card, so it needs the user's yes, or a test preset at 42C backwards.
 - **The on-screen message** (build item 3): `0x28dc5ce4(text, ms)` is the stock popup, e.g. "This CC# is reserved!" for 2000 ms.
 
-## Build plan (next)
+## Build plan (done: Tasks 1-6 of the Panel MIDI plan; the list is kept as the design record)
 
 1. **Panel MIDI** (`um_midi`, `src/m4/usb_monitor.s`; the setting in `mixer_page.SETTINGS`, page 2 slot 2):
    - Learn refuses CC 9, 11–20, 37–42 (`ml_cc` binds nothing for them, and a learned byte there is ignored).
@@ -150,8 +150,45 @@ FS4/FS5), 43–45 (no knobs 6–8).
 3. **On-screen message** when a CC or pedal is learned or forgotten (research the stock's popup drawing).
 4. Later: the fork's block knobs under stock Controller Assign; a real EXP pedal test.
 
+## Tests
+
+Full suite once on `ddr2-bench` 6b92f06, `pytest -q -n auto -p no:cacheprovider`: 2849 passed, 82 skipped (the skips are the
+upstream NAM tests, `-m nam`, and macOS-only picture tests) in 135 s. Emulator tests: `tests/test_snapshot_panel_midi.py` (the
+receive path end to end on the snapshot emulator), the stub tests in `tests/test_usb_monitor.py` and `tests/test_usbmon.py`.
+
+## On the unit [verified on unit, 2026-12-01]
+
+Image `HXtra_panel_midi_1.hxf` (built from 6b92f06 with `HX_NAM_SLOTS=0 HX_WATCHDOG=1 bash build_img2.sh`, md5
+`3c85d4008fffac0cb087e297bc982829`), RAM-loaded with file 7 writes only (`--writes 1ee9f-1eeb3`), driven by
+`tools/unit/scenario.py`; runs `panel_midi_1` (main scenario, `study/panel_midi_1.txt`) and `panel_midi_1b` (rest,
+`study/panel_midi_1b.txt`); screenshots stay local (`shots/`). The unit booted on the Edit view of preset 27A "New Preset".
+
+- Setting: Mixer page 2 slot 2 shows "MIDI Panel Off". It turned On with Knob 2 turned +10 and back Off with -10. One to
+  three clicks changed nothing on the unit (the mixer's step is scaled; the Upper/Lower Knob multiply theirs by 4, Knob 2
+  on this page evidently needs more than 3 clicks to cross Off/On): `turn knob2 10` is the scenario's step.
+- With Panel MIDI On: CC 9 = 35 (VIEW) on Global Settings went to the Edit view; CC 9 = 0 went to the Play view (big preset
+  name over the footswitch strips); CC 9 = 35 on the Play view went back to the Edit view.
+- CC 37 on the Play view: 1 shows the PRESET down/up arrow strips (Scroll), 2 shows the bank names 27A 27B 27C (Preset), 3
+  shows the snapshot icons 1 2 3 (Snapshot), 0 the plain stomp strips: the order 0 Stomp, 1 Scroll, 2 Preset, 3 Snapshot
+  holds on the unit (Scroll read from its arrow strips, Stomp from the plain empty strips).
+- CC 9 = 14 on the Play view opened the Preset List (26B, 26C, 27A, 27B; Reorder Preset, Snapshot); CC 9 = 0 left it.
+  CC 9 = 14 on the Edit view changed nothing.
+- CC 41 = 66 on the Edit view moved the cursor two blocks along the signal path (to an empty slot, "None"); CC 41 = 62 moved it
+  back two. CC 9 = 5 and 6 showed no change there (the empty slot has no pages): not a useful check.
+- CC 9 = 3 opened the Save Preset screen (Cancel / Character / Save); CC 9 = 35 left it, nothing was saved (Save never pressed;
+  the preset kept its name).
+- CC 38 = 0 and 127 on the Edit view's Input block set Knob 1 (Gate) Off and On. On Global Settings / Mixer pages CC 38 changes
+  nothing (guess: stock CC 75 acts on the shown block page's parameter and a mixer page has none; not checked in the code).
+- CC 38 = 0 on channel 2 (Base Channel 1): Gate stayed On. Panel MIDI Off, CC 38 = 0 on the Edit view: Gate stayed On.
+- Footswitch Mode was left at 0 (Stomp). Panel MIDI was left Off (file 7).
+
+**Not checked on the unit:** CC 9 = 42-51 (Hold FS1-FS5 and Press FS6-FS10: need a preset with the Hold and FS6..FS10 functions
+set, not set up); CC 9 = 12/13 (preset change), 34 (Tuner), 36 (ACTION), 37-41 (knob presses), 40/41 on other pages; CC 39/40
+and CC 42; CC 9 = 5/6 on a block with pages; a flood of CC 41; Panel MIDI On with Controller Assign rigs. Gate was toggled in
+27A's edit buffer and put back (the screen shows the preset's modified mark); preset 78 was never loaded.
+
 ## Not verified
 
 - Whether Stadium CC 38–45 and Helix CC 75–80 are absolute: the manuals say only "0–127".
-- HX Stomp CC 71's exact behaviour on 3.80 and CC 74 (save).
+- CC 74 (stock save): not run; CC 9 = 3 opens the Save screen only.
 - How CC 9's values 28–32 might be used by later Stadium firmware.

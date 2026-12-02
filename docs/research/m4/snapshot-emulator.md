@@ -96,7 +96,8 @@ against models of the stock functions it calls. This emulator runs the stock fun
   payload} to the list at `BUS + 0x24` and wakes the bus's own task (made by `0x28e1e7a8`), which no one runs here.
   `deliver(s)` does that task's work: each node unlinked, then the delivery `0x28e1e910(BUS[0x10], payload)` (`BUS[0x14]`),
   which calls every listener in the list at `BUS[0x10] + 8` (the UI's `0x28d95489`, which runs the dispatcher `0x28d94ec8`,
-  and `0x28d97319`) and frees the payload. `settle(s)` alternates `deliver` and `REQUESTS` until neither a message nor a
+  and `0x28d97319`); then each node is freed to the bus's pool (`0x28e1e514(BUS[0x18], node)`, as the bus task `0x28e1e738`
+  does), so a long test does not run the pool dry. `settle(s)` alternates `deliver` and `REQUESTS` until neither a message nor a
   request (the word `0x2812d27c`) is left: a view's entry re-requests the current view once (`0x28d9615c`).
 - **What does not run** (found 2026-12-01):
   - **The repaint after a Global Settings value turn.** The setter stores the value (MIDI Base Channel: verified, the value word

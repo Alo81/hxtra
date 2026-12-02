@@ -473,11 +473,15 @@ REQUEST_WORD = 0x2812d27c            # the UI task's requests take it and clear 
 BUS = 0x2845e954                    # the UI message bus: [0x10] its listener list, [0x14] the delivery, [0x24] the queued nodes
 
 
+BUS_FREE = 0x28e1e514               # (pool BUS[0x18], node): the bus task 0x28e1e738 frees each node after its delivery
+
+
 def deliver(snap, limit=64):
     """Every message queued on the UI message bus BUS handed to its listeners, oldest first, as the bus's task does (the post
     0x28e1e884 appends a node {next, prev, -, payload} at BUS + 0x24 and wakes that task, which no one runs here): each node
     unlinked, then the delivery 0x28e1e910(BUS[0x10], payload), which calls every listener (the UI's dispatcher 0x28d94ec8 through
-    0x28d95489 among them: the deferred repaints, a knob's value, a setting's) and frees the payload -> how many were delivered."""
+    0x28d95489 among them: the deferred repaints, a knob's value, a setting's), then the node freed to its pool (BUS_FREE) as the bus
+    task does -> how many were delivered."""
     head = BUS + 0x24
     for k in range(limit):
         node = snap.u32(head)
@@ -487,6 +491,7 @@ def deliver(snap, limit=64):
         snap.u32(prv, nxt)
         snap.u32(nxt + 4, prv)
         snap.call(snap.u32(BUS + 0x14), snap.u32(BUS + 0x10), snap.u32(node + 0xc), steps=BIG_STEPS)
+        snap.call(BUS_FREE, snap.u32(BUS + 0x18), node, steps=BIG_STEPS)      # the node back to its pool, as the bus task does
     raise AssertionError(f'the message bus still holds messages after {limit}')
 
 

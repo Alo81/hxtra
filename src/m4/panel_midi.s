@@ -117,11 +117,15 @@ pm_keys:                            @ r0 the address of N events, r1 N -> r0 1 w
 pm_busy:                            @ r0 the address of N events, r1 N -> r0 1 when a class 1 event queued has the class and code of one of
     push {r4, r5, r6, r7, r8, lr}   @ them. KEY_PUT drops a class 1 event equal to a queued one (0x28db89dc..89f4, which walks a copy of
     ldr r2, =QUEUE                  @ the queue's struct: 0x28db9b90 gives the element at base [+0] + read offset [+8], 0x28db9ae0
-    ldr r3, [r2, #0x1c]             @ moves it on by 8, wrapping at size [+4]; the count is (write total [+0x1c] - read total [+0x10])
-    ldr r4, [r2, #0x10]             @ / 8), so a release can go missing and leave the key pressed: a group meeting one is dropped whole.
-    subs r3, r3, r4                 @ Only the consumer removes events meanwhile, so the scan needs no lock. Turns (class 2) merge in
-    lsrs r3, #3                     @ the stock and are not asked.
-    ldr r4, [r2, #4]
+    ldr r4, [r2, #0x10]             @ moves it on by 8, wrapping at size [+4]; the count is (write total [+0x1c] - read total [+0x10])
+    ldr r3, [r2, #0x1c]             @ / 8), so a release can go missing and leave the key pressed: a group meeting one is dropped whole.
+    subs r3, r3, r4                 @ No lock: producers add while this runs and the consumer removes. The read total is loaded first, so
+    lsrs r3, #3                     @ the write total after it is at least as new and the count never goes negative; the clamp to size / 8
+    ldr r4, [r2, #4]                @ bounds it anyway, and a stale offset still points at a valid slot (events are only overwritten once
+    lsrs r5, r4, #3                 @ consumed, and then they are at worst a harmless extra match). Turns (class 2) merge in the stock and
+    cmp r3, r5                      @ are not asked.
+    it hi
+    movhi r3, r5
     ldr r5, [r2, #8]
     ldr r2, [r2]
     movs r7, #0

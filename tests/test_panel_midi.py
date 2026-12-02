@@ -257,3 +257,22 @@ def test_the_chord_needs_room_for_four_events(panel):
     panel.room = 64 + 32
     panel.midi(9, 3)
     assert len(panel.keys) == 4
+
+
+def test_a_queued_release_past_the_end_of_the_ring_is_found(panel):
+    """The scan wraps at the size, as 0x28db9ae0 does: events in the last slot and the first, read offset at size - 8."""
+    panel.on = 1
+    panel.m.u32(QUEUE + 8, RING_SIZE - 8)
+    panel.m.u32(QUEUE + 0xc, RING_SIZE - 8)
+    panel.preload(ev(1, 6, 2), ev(1, 5, 2))
+    assert panel.queued() == [ev(1, 6, 2), ev(1, 5, 2)]
+    panel.midi(9, 35)
+    assert panel.keys == []
+
+
+def test_a_read_total_ahead_of_the_write_total_does_not_loop_the_ring(panel):
+    """A put and its consumption between the two loads: the count wraps below zero; clamped to the ring's slots, the group is decided."""
+    panel.on = 1
+    panel.m.u32(QUEUE + 0x10, 0x100)
+    panel.midi(9, 35)
+    assert panel.keys == click(5)

@@ -3,7 +3,7 @@
 ## Now (keep this block current and the file under ~150 lines: the flow hook shows the first 150)
 
 **Current state**
-- Branch `ddr2-bench` in `F:/repos/hxtra-work/pagewt`: Panel MIDI commits (4aec00f..) local, not pushed.
+- Branch `ddr2-bench` in `F:/repos/hxtra-work/pagewt`: Panel MIDI pushed (2498f42); the Save guards are next.
 - Worktrees: `pagewt` (work), `pagebuild` (detached, image builds), `spikewt`/`spikebuild` (mem-read spike, merged; can go).
 - No agents or background jobs running. The unit runs the RAM test image `HXtra_panel_midi_3.hxf` (md5 c9388375..., e0496bf), Panel MIDI Off, preset 27A loaded, on Global Settings Mixer, Main L.
 - Mixer-page deadlock (Main L -> page 2 froze the unit until the watchdog): fixed in 0eef699 and 4a12e3b on `ddr2-bench` only; the pushed `io-mixer-page` branch still has it.
@@ -18,8 +18,8 @@
 3. The on-screen message when MIDI Learn learns or forgets.
 
 **Waiting on the user**
-1. Panel MIDI: two CC 9 = 3 sent before the Save screen shows can still quick-save (the guard reads the view; recommended: ignore
-   CC 9 = 3 for ~1 s after one); CC 9 = 39 on the Save screen saves like Knob 3 (keep or guard); then push `ddr2-bench`.
+1. (Decided 2026-12-02, not built yet: next step.) Panel MIDI Save guards: ignore a repeated CC 9 = 3 for ~1 s (stock tick),
+   and CC 9 = 39 does nothing on the Save screen. Brief: the "Save guards" follow-up in the SDD ledger (`.superpowers/sdd/`).
 2. An HX Edit backup with a non-empty file 7 (Issue #2 below).
 3. Open: on the Mixer page the first Upper Knob -1 after a +1 was lost once (run `panel_midi_3`; `mp_turn`/`mp_step`?).
 
